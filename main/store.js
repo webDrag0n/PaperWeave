@@ -1,12 +1,21 @@
 // PaperWeave 数据存储（0.8.0 多论文库架构）：
 //   data.json              应用级：{ agentToken, agentPort, libraries[], currentLibraryId }
-//   papers.json            全局论文注册表：每篇论文唯一 id（元数据/评星/笔记/未入库引用都在这里）
+//   papers.json            全局论文注册表：每篇论文唯一 id（元数据/评星/主笔记镜像/未入库引用）
 //   annotations.json       全局批注：{ paperId: [...] }
+//   notes.json             全局独立笔记与主笔记：正文、paperIds、revision、deletedAt
 //   libraries/<id>.json    论文库：{ id, name, paperIds[], links[] }（关联属于库视角）
 //   library/*.pdf          统一大文件存储（内容 hash 命名，多库共享，不重复占盘）
 const fs = require('fs');
 const path = require('path');
 const { reconcileYear } = require('./pubyear');
+
+function noteTitleForPaper(paper) {
+  return String(paper && paper.title || '未命名论文') + ' · 阅读笔记';
+}
+
+function noteId(prefix = 'n_') {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+}
 
 class Store {
   // opts.libraryDir：PDF 文件目录（可由用户另行指定）；缺省为 <rootDir>/library
@@ -17,11 +26,13 @@ class Store {
     this.dataFile = path.join(rootDir, 'data.json');
     this.papersFile = path.join(rootDir, 'papers.json');
     this.annotsFile = path.join(rootDir, 'annotations.json');
+    this.notesFile = path.join(rootDir, 'notes.json');
     fs.mkdirSync(this.libraryDir, { recursive: true });
     fs.mkdirSync(this.libsDir, { recursive: true });
     this.meta = { libraries: [], currentLibraryId: null };  // data.json
     this.papers = [];                                // 全局论文注册表
     this.annotations = {};                           // 全局批注
+    this.notes = [];                                 // 全局独立笔记与论文主笔记
     this._libsCache = new Map();                     // libId → { id, name, paperIds, links }
     this._load();
     if (!opts.libraryDir && typeof this.meta.libraryDir === 'string' && this.meta.libraryDir) {
@@ -61,6 +72,7 @@ class Store {
       this.savePapers();
       this.saveAnnots();
       this._saveLib(lib);
+      this._reconcileNotes();
       try { fs.renameSync(this.dataFile, this.dataFile + '.migrated-' + Date.now()); } catch (_) {}
       return;
     }
@@ -71,6 +83,8 @@ class Store {
     this.papers = Array.isArray(papersData.papers) ? papersData.papers : [];
     const anns = this._readJson(this.annotsFile, { annotations: {} });
     this.annotations = anns.annotations && typeof anns.annotations === 'object' ? anns.annotations : {};
+    const notesData = this._readJson(this.notesFile, { notes: [] });
+    this.notes = Array.isArray(notesData.notes) ? notesData.notes : [];
     // 首个库自动创建（任何语言下默认名都是 "New Weave"）
     if (!this.meta.libraries.length) {
       const lib = { id: 'lib_default', name: 'New Weave', desc: '', pinned: false, createdAt: Date.now() };
@@ -82,10 +96,11 @@ class Store {
       this.meta.currentLibraryId = this.meta.libraries[0].id;
       this.saveMeta();
     }
-    // 字段迁移：rating / externalRefs
+    // 字段迁移：rating / externalRefs / primaryNoteId
     for (const p of this.papers) {
       if (typeof p.rating !== 'number') p.rating = 1;
       if (!Array.isArray(p.externalRefs)) p.externalRefs = [];
+      if (typeof p.primaryNoteId !== 'string') p.primaryNoteId = null;
     }
     // 一次性修复：1.3.0 及之前把正文里第一个四位数字当成年份（1945、2048……）。
     // arXiv 论文按编号年份校正，其余只清除不可能的未来年份；修复后用户手工修改不再被覆盖。
@@ -102,21 +117,89 @@ class Store {
       if (changed) this.savePapers();
       this.saveMeta();
     }
+    this._reconcileNotes();
+  }
+
+  _reconcileNotes() {
+    let notesChanged = !fs.existsSync(this.notesFile);
+    let papersChanged = false;
+    const paperIds = new Set(this.papers.map(p => p.id));
+    const seen = new Set();
+    const normalized = [];
+    for (const raw of this.notes) {
+      if (!raw || typeof raw.id !== 'string' || !raw.id || seen.has(raw.id)) { notesChanged = true; continue; }
+      seen.add(raw.id);
+      const note = raw;
+      if (typeof note.title !== 'string') { note.title = '无标题笔记'; notesChanged = true; }
+      if (typeof note.content !== 'string') { note.content = ''; notesChanged = true; }
+      if (!Array.isArray(note.paperIds)) { note.paperIds = []; notesChanged = true; }
+      const uniquePapers = [...new Set(note.paperIds.filter(id => typeof id === 'string' && paperIds.has(id)))];
+      if (uniquePapers.length !== note.paperIds.length) notesChanged = true;
+      note.paperIds = uniquePapers;
+      if (!Array.isArray(note.tags)) { note.tags = []; notesChanged = true; }
+      const uniqueTags = [...new Set(note.tags.filter(tag => typeof tag === 'string' && tag.trim()).map(tag => tag.trim()))];
+      if (uniqueTags.length !== note.tags.length) notesChanged = true;
+      note.tags = uniqueTags;
+      if (!Number.isInteger(note.revision) || note.revision < 1) { note.revision = 1; notesChanged = true; }
+      if (!Number.isFinite(note.createdAt)) { note.createdAt = Date.now(); notesChanged = true; }
+      if (!Number.isFinite(note.updatedAt)) { note.updatedAt = note.createdAt; notesChanged = true; }
+      if (!Number.isFinite(note.deletedAt)) { note.deletedAt = null; notesChanged = true; }
+      normalized.push(note);
+    }
+    if (normalized.length !== this.notes.length) notesChanged = true;
+    this.notes = normalized;
+    for (const p of this.papers) {
+      let primary = p.primaryNoteId ? this.notes.find(n => n.id === p.primaryNoteId) : null;
+      if (!primary && typeof p.notes === 'string' && p.notes) {
+        let id = p.primaryNoteId || 'n_' + p.id;
+        if (this.notes.some(n => n.id === id && n.deletedAt)) id = noteId('n_' + p.id + '_');
+        primary = this.notes.find(n => n.id === id);
+        if (!primary) {
+          primary = { id, title: noteTitleForPaper(p), content: p.notes, paperIds: [p.id], tags: [], revision: 1, createdAt: p.addedAt || Date.now(), updatedAt: p.updatedAt || Date.now(), deletedAt: null };
+          this.notes.push(primary);
+          notesChanged = true;
+        }
+        p.primaryNoteId = primary.id;
+        papersChanged = true;
+      }
+      if (primary) {
+        if (!primary.paperIds.includes(p.id)) { primary.paperIds.push(p.id); notesChanged = true; }
+        const mirror = primary.deletedAt ? '' : primary.content;
+        if (p.notes !== mirror) { p.notes = mirror; papersChanged = true; }
+      } else if (p.primaryNoteId) {
+        p.primaryNoteId = null;
+        papersChanged = true;
+      }
+      if (typeof p.notes !== 'string') { p.notes = ''; papersChanged = true; }
+    }
+    if (notesChanged) this.saveNotes();
+    if (papersChanged) this.savePapers();
   }
 
   /* ---------------- 落盘 ---------------- */
   _atomicWrite(file, obj) {
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(obj, null, 1));
-    fs.renameSync(tmp, file);
+    let lastError = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try { fs.renameSync(tmp, file); return; }
+      catch (error) {
+        lastError = error;
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        // Windows 安全软件或编辑器可能短暂锁定目标，有限退避不牺牲原子替换语义。
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+      }
+    }
+    throw lastError;
   }
   saveMeta() { this._atomicWrite(this.dataFile, this.meta); }
   savePapers() { this._atomicWrite(this.papersFile, { papers: this.papers }); }
   saveAnnots() { this._atomicWrite(this.annotsFile, { annotations: this.annotations }); }
+  saveNotes() { this._atomicWrite(this.notesFile, { notes: this.notes }); }
   _libFile(libId) { return path.join(this.libsDir, libId + '.json'); }
   _saveLib(lib) { this._atomicWrite(this._libFile(lib.id), lib); }
   // 兼容旧调用点（service/agent-api 里 store.save()）
-  save() { this.saveMeta(); this.savePapers(); this.saveAnnots(); }
+  save() { this.saveMeta(); this.savePapers(); this.saveAnnots(); this.saveNotes(); }
 
   _lib(libId) {
     const id = libId || this.meta.currentLibraryId;
@@ -222,8 +305,14 @@ class Store {
     return this.papers.find(p => p.doi && String(p.doi).replace(/^arxiv:/i, '').toLowerCase() === norm) || null;
   }
   addPaper(paper, libId) {
+    if (typeof paper.primaryNoteId !== 'string') paper.primaryNoteId = null;
+    if (typeof paper.notes !== 'string') paper.notes = '';
     this.papers.push(paper);
     this._lib(libId).paperIds.push(paper.id);
+    if (paper.notes) {
+      this._ensurePrimaryNote(paper, paper.notes);
+      this.saveNotes();
+    }
     this.savePapers();
     this._saveLib(this._lib(libId));
     return paper;
@@ -237,19 +326,76 @@ class Store {
     }
     return true;
   }
+
+  _ensurePrimaryNote(paper, content) {
+    let note = paper.primaryNoteId ? this.notes.find(n => n.id === paper.primaryNoteId) : null;
+    if (note && note.deletedAt) note = null;
+    const now = Date.now();
+    if (!note) {
+      note = { id: noteId(), title: noteTitleForPaper(paper), content: '', paperIds: [], tags: [], revision: 1, createdAt: now, updatedAt: now, deletedAt: null };
+      this.notes.push(note);
+    }
+    if (!note.paperIds.includes(paper.id)) note.paperIds.push(paper.id);
+    if (typeof content === 'string' && note.content !== content) {
+      note.content = content;
+      note.updatedAt = now;
+      note.revision = (note.revision || 1) + 1;
+    }
+    paper.primaryNoteId = note.id;
+    paper.notes = note.content;
+    return note;
+  }
+
+  _syncPrimaryMirrors(note) {
+    let changed = false;
+    for (const paper of this.papers) {
+      if (paper.primaryNoteId !== note.id) continue;
+      const mirror = note.deletedAt ? '' : note.content;
+      if (paper.notes !== mirror) { paper.notes = mirror; changed = true; }
+      paper.updatedAt = Date.now();
+    }
+    return changed;
+  }
+
   updatePaper(id, patch) {
     const p = this.getPaper(id);
     if (!p) return null;
-    const allowed = ['title', 'authors', 'year', 'doi', 'abstract', 'tags', 'venue', 'notes', 'refText', 'referencesRaw', 'favorite', 'lastPage', 'rating', 'externalRefs'];
+    if ('notes' in patch && (typeof patch.notes !== 'string' || patch.notes.length > 2000000)) {
+      const error = new Error('主笔记须为不超过 200 万字符的字符串');
+      error.statusCode = 400;
+      throw error;
+    }
+    const allowed = ['title', 'authors', 'year', 'doi', 'abstract', 'tags', 'venue', 'refText', 'referencesRaw', 'favorite', 'lastPage', 'rating', 'externalRefs'];
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     if ('rating' in patch) {
       const r = Math.round(Number(patch.rating));
       p.rating = Number.isFinite(r) ? Math.max(0, Math.min(5, r)) : 0;
     }
+    if ('notes' in patch) {
+      this._ensurePrimaryNote(p, patch.notes);
+      this.saveNotes();
+    }
     p.updatedAt = Date.now();
     this.savePapers();
     return p;
   }
+  _removePaperFromNotes(id) {
+    const paper = this.getPaper(id);
+    const now = Date.now();
+    let changed = false;
+    for (const note of this.notes) {
+      const associated = note.paperIds.includes(id);
+      const primary = paper && paper.primaryNoteId === note.id;
+      if (!associated && !primary) continue;
+      note.paperIds = note.paperIds.filter(paperId => paperId !== id);
+      if (primary && !note.paperIds.length) note.deletedAt = now;
+      note.updatedAt = now;
+      note.revision = (note.revision || 1) + 1;
+      changed = true;
+    }
+    if (changed) this.saveNotes();
+  }
+
   // 从当前库移除；若不再属于任何库 → 彻底删除（全局记录 + 批注 + 可选 PDF 文件）
   removePaper(id, deleteFile, libId) {
     const p = this.getPaper(id);
@@ -262,6 +408,7 @@ class Store {
       if (deleteFile && p.file) {
         try { fs.unlinkSync(path.join(this.libraryDir, p.file)); } catch (_) {}
       }
+      this._removePaperFromNotes(id);
       this.papers = this.papers.filter(x => x.id !== id);
       delete this.annotations[id];
       this.savePapers();
@@ -283,6 +430,7 @@ class Store {
     if (deleteFile && p.file) {
       try { fs.unlinkSync(path.join(this.libraryDir, p.file)); } catch (_) {}
     }
+    this._removePaperFromNotes(id);
     this.papers = this.papers.filter(x => x.id !== id);
     delete this.annotations[id];
     this.savePapers();
@@ -312,7 +460,7 @@ class Store {
   copyDataTo(targetDir) {
     const target = path.resolve(targetDir);
     if (target === path.resolve(this.rootDir)) return this.rootDir;
-    const protectedFiles = ['data.json', 'papers.json', 'annotations.json', 'libraries'];
+    const protectedFiles = ['data.json', 'papers.json', 'annotations.json', 'notes.json', 'libraries'];
     if (protectedFiles.some(name => fs.existsSync(path.join(target, name)))) {
       throw new Error('目标目录已有 PaperWeave 数据，请选择空目录，以免覆盖现有论文库');
     }
@@ -320,8 +468,9 @@ class Store {
     this.saveMeta();
     this.savePapers();
     this.saveAnnots();
+    this.saveNotes();
     fs.mkdirSync(target, { recursive: true });
-    for (const name of protectedFiles.slice(0, 3)) fs.copyFileSync(path.join(this.rootDir, name), path.join(target, name), fs.constants.COPYFILE_EXCL);
+    for (const name of protectedFiles.filter(name => name.endsWith('.json'))) fs.copyFileSync(path.join(this.rootDir, name), path.join(target, name), fs.constants.COPYFILE_EXCL);
     fs.mkdirSync(path.join(target, 'libraries'), { recursive: true });
     for (const l of this.meta.libraries) {
       this._saveLib(this._lib(l.id));
@@ -362,6 +511,174 @@ class Store {
     lib.links.splice(idx, 1);
     this._saveLib(lib);
     return true;
+  }
+
+  /* ---------------- notes（全局独立文档与主笔记） ---------- */
+  listNotes(options = {}) {
+    const query = String(options.query || '').trim().toLocaleLowerCase();
+    return this.notes.filter(note => {
+      if (options.deletedOnly ? !note.deletedAt : (note.deletedAt && !options.includeDeleted)) return false;
+      if (options.paperId && !note.paperIds.includes(options.paperId)) return false;
+      if (query && ![note.title, note.content, ...(note.tags || [])].join(' ').toLocaleLowerCase().includes(query)) return false;
+      return true;
+    }).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || a.title.localeCompare(b.title));
+  }
+
+  getNote(id) { return this.notes.find(note => note.id === id) || null; }
+
+  _validateNotePatch(patch) {
+    const out = {};
+    if ('title' in patch) {
+      if (typeof patch.title !== 'string' || patch.title.length > 500) {
+        const error = new Error('笔记标题须为不超过 500 字符的字符串'); error.statusCode = 400; throw error;
+      }
+      out.title = patch.title.trim() || '无标题笔记';
+    }
+    if ('content' in patch) {
+      if (typeof patch.content !== 'string' || patch.content.length > 2000000) {
+        const error = new Error('笔记正文须为不超过 200 万字符的字符串'); error.statusCode = 400; throw error;
+      }
+      out.content = patch.content;
+    }
+    if ('tags' in patch) {
+      if (!Array.isArray(patch.tags) || patch.tags.length > 50 || patch.tags.some(tag => typeof tag !== 'string' || tag.length > 50)) {
+        const error = new Error('笔记标签最多 50 个，每个不超过 50 字符'); error.statusCode = 400; throw error;
+      }
+      out.tags = [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))];
+    }
+    if ('paperIds' in patch) {
+      if (!Array.isArray(patch.paperIds) || patch.paperIds.some(id => typeof id !== 'string' || !this.getPaper(id))) {
+        const error = new Error('paperIds 包含不存在的论文'); error.statusCode = 400; throw error;
+      }
+      out.paperIds = [...new Set(patch.paperIds)];
+    }
+    return out;
+  }
+
+  createNote(input = {}) {
+    const data = this._validateNotePatch(input);
+    const now = Date.now();
+    const note = {
+      id: noteId(), title: data.title || '无标题笔记', content: data.content || '',
+      paperIds: data.paperIds || [], tags: data.tags || [], revision: 1,
+      createdAt: now, updatedAt: now, deletedAt: null,
+    };
+    this.notes.push(note);
+    this.saveNotes();
+    return note;
+  }
+
+  updateNote(id, patch = {}) {
+    const note = this.getNote(id);
+    if (!note || note.deletedAt) return null;
+    if (patch.revision !== undefined && patch.revision !== note.revision) {
+      const error = new Error('笔记已被其他入口修改');
+      error.code = 'NOTE_CONFLICT';
+      error.statusCode = 409;
+      error.current = note;
+      throw error;
+    }
+    const data = this._validateNotePatch(patch);
+    let changed = false;
+    let contentChanged = false;
+    for (const key of ['title', 'content', 'tags']) {
+      if (!(key in data)) continue;
+      const different = key === 'tags' ? JSON.stringify(data[key]) !== JSON.stringify(note[key]) : data[key] !== note[key];
+      if (!different) continue;
+      note[key] = data[key];
+      changed = true;
+      if (key === 'content') contentChanged = true;
+    }
+    if (changed) {
+      note.revision = (note.revision || 1) + 1;
+      note.updatedAt = Date.now();
+      this.saveNotes();
+      if (contentChanged && this._syncPrimaryMirrors(note)) this.savePapers();
+    }
+    return note;
+  }
+
+  linkNote(id, paperId, primary = false) {
+    const note = this.getNote(id);
+    const paper = this.getPaper(paperId);
+    if (!note || note.deletedAt || !paper) return null;
+    let changed = false;
+    let paperChanged = false;
+    if (!note.paperIds.includes(paperId)) { note.paperIds.push(paperId); changed = true; }
+    if (primary && paper.primaryNoteId !== id) {
+      paper.primaryNoteId = id;
+      paper.notes = note.content;
+      paper.updatedAt = Date.now();
+      changed = true;
+      paperChanged = true;
+    }
+    if (changed) {
+      note.revision = (note.revision || 1) + 1;
+      note.updatedAt = Date.now();
+      this.saveNotes();
+    }
+    if (paperChanged) this.savePapers();
+    return note;
+  }
+
+  unlinkNote(id, paperId) {
+    const note = this.getNote(id);
+    const paper = this.getPaper(paperId);
+    if (!note || !paper) return null;
+    const associated = note.paperIds.includes(paperId);
+    const primary = paper.primaryNoteId === id;
+    if (!associated && !primary) return note;
+    note.paperIds = note.paperIds.filter(item => item !== paperId);
+    note.revision = (note.revision || 1) + 1;
+    note.updatedAt = Date.now();
+    if (primary) {
+      paper.primaryNoteId = null;
+      paper.notes = '';
+      paper.updatedAt = Date.now();
+    }
+    this.saveNotes();
+    this.savePapers();
+    return note;
+  }
+
+  deleteNote(id, permanent = false) {
+    const note = this.getNote(id);
+    if (!note) return false;
+    if (permanent) {
+      this.notes = this.notes.filter(item => item.id !== id);
+      for (const paper of this.papers) {
+        if (paper.primaryNoteId !== id) continue;
+        paper.primaryNoteId = null;
+        paper.notes = '';
+        paper.updatedAt = Date.now();
+      }
+    } else {
+      if (note.deletedAt) return true;
+      note.deletedAt = Date.now();
+      note.updatedAt = Date.now();
+      note.revision = (note.revision || 1) + 1;
+      this._syncPrimaryMirrors(note);
+    }
+    this.saveNotes();
+    this.savePapers();
+    return true;
+  }
+
+  restoreNote(id) {
+    const note = this.getNote(id);
+    if (!note || !note.deletedAt) return null;
+    note.deletedAt = null;
+    note.updatedAt = Date.now();
+    note.revision = (note.revision || 1) + 1;
+    for (const paper of this.papers) {
+      if (paper.primaryNoteId !== id) continue;
+      if (!note.paperIds.includes(paper.id)) note.paperIds.push(paper.id);
+      paper.notes = note.content;
+      paper.updatedAt = Date.now();
+    }
+    this.saveNotes();
+    this.savePapers();
+    return note;
   }
 
   /* ---------------- annotations（全局，按论文 id） ---------- */

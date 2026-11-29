@@ -104,7 +104,7 @@ npm run test:e2e
 Remove-Item Env:PAPERWEAVE_TEST_EXE
 ```
 
-> **注意**：在 `release/` 里运行过便携版后，目录中会多出 `AGENTS.md`、`paperweave-mcp.js` 和 `paperweave-agent-api.json`。最后一个文件包含本机的 Agent 令牌，**不要上传**。
+> **注意**：在 `release/` 里运行过便携版后，目录中会多出 `AGENTS.md`、`BOOTSTRAP.md`、`SKILL.md`、`paperweave-mcp.js` 和 `paperweave-agent-api.json`。最后一个文件包含本机的 Agent 令牌，**不要上传**。
 
 ### 4. 提交、合并、打标签
 
@@ -149,6 +149,12 @@ gh release create vX.Y.Z \
 
 | 版本 | 日期 | API | 发布说明 |
 | --- | --- | --- | --- |
+| 1.8.2 | 2026-11-30 | v11 | [v1.8.2](releases/v1.8.2.md) |
+| 1.8.1 | 2026-11-25 | v11 | [v1.8.1](releases/v1.8.1.md) |
+| 1.8.0 | 2026-11-25 | v11 | [v1.8.0](releases/v1.8.0.md) |
+| 1.7.0 | 2026-11-24 | v10 | [v1.7.0](releases/v1.7.0.md) |
+| 1.6.2 | 2026-11-23 | v10 | [v1.6.2](releases/v1.6.2.md) |
+| 1.6.1 | 2026-11-21 | v10 | [v1.6.1](releases/v1.6.1.md) |
 | 1.6.0 | 2026-11-19 | v10 | [v1.6.0](releases/v1.6.0.md) |
 | 1.5.0 | 2026-11-18 | v10 | [v1.5.0](releases/v1.5.0.md) |
 | 1.4.0 | 2026-11-12 | v9 | [v1.4.0](releases/v1.4.0.md) |

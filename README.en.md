@@ -16,11 +16,17 @@ English | [中文](README.md)
 
 ![3D citation graph](README.assets/graph.png)
 
-[Download](#-download) · [Quick start](#-quick-start) · [Features](#-features) · [Agent integration](#-agent-integration) · [Development](#-development)
+[Download](#-download) · [Quick start](#-quick-start) · [Features](#-features) · [Agent integration](#-agent-integration-one-sentence-paper-management) · [Development](#-development)
 
 </div>
 
 ---
+
+## Copy and paste to your agent
+
+```text
+Use PaperGraph to manage my papers: read and follow https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md, install PaperWeave, MCP and the Skill from the official repository for my OS and CPU architecture, verify the connection, then guide me through paper management, annotation and analysis.
+```
 
 ## 📖 Contents
 
@@ -29,7 +35,7 @@ English | [中文](README.md)
 - [Download](#-download)
 - [Quick start](#-quick-start)
 - [Typical workflow](#-typical-workflow)
-- [Agent integration](#-agent-integration)
+- [Agent integration](#-agent-integration-one-sentence-paper-management)
 - [Data & privacy](#-data--privacy)
 - [FAQ](#-faq)
 - [Development](#-development)
@@ -52,12 +58,14 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 - **Smooth reading**: lazy rendering for long documents, pointer-centered smooth zoom, fit-width, precise outline jumps and reading-position memory; collapsible side panel, eye-care, light / dark themes and a Chinese / English UI
 - **Highlights plus underlines**: five highlight colors keep their background while comments add a colored underline; overlapping underlines get separate lanes, and widely spaced leaders connect Markdown margin cards so same-color annotations remain distinguishable
 - **Markdown comments & sticky notes**: edit and preview comments in the margin and annotation list, place sticky notes anywhere, and keep auto-saved Markdown notes for each paper
+- **Global linked notes**: standalone notes link to multiple papers; `[[` note completion, `@` paper mentions, `/` formatting commands, split live preview, backlinks and explainable local suggestions; primary-note compatibility, revision conflicts, page-linked excerpts and restorable recently deleted notes
 - **In-paper search**: search selected text with one click or press `Ctrl+F` to search the whole PDF and jump to matches
-- **Restorable annotation packages**: export a `.pwpackage` with the original PDF, metadata and all annotations, then restore it from the import dialog; annotations merge with existing ones by ID
+- **Universal PDFs & restorable packages**: the share menu renders highlights, sticky notes and comments into a right-hand extension in a single standard PDF, or exports a `.pwpackage` with the original PDF, metadata and annotations for ID-based restoration and merging
 - **Citation hover cards**: hover a `[1]` or author–year citation to inspect it; open papers already in the library or download missing ones
 
 ![Highlight background, underline and Markdown annotations](README.assets/02-reader.png)
 ![Citation hover card](README.assets/03-citation-popup.png)
+![Global linked notes workspace](README.assets/09-notes.png)
 
 ### ⭐ Library, search & sorting
 
@@ -135,23 +143,93 @@ npm run dev          # Browser preview at http://localhost:7100/ (sample data au
 3. **Map the field**: card "Graph" → slider for the 2-hop neighborhood → Shift-select core papers in the timeline to see all citation paths → one-click download of high-impact references not yet in the library
 4. **Triage**: rate papers with stars; the library groups by rating and the graph filters by it
 
-## 🤖 Agent integration
+## 🤖 Agent integration: one-sentence paper management
 
-PaperWeave offers two agent interfaces. The full contract and its version history are in [`agents/AGENTS.md`](agents/AGENTS.md) (Chinese):
+**PaperGraph is the former name of PaperWeave.** Agents should always use this official repository, not a separate PaperGraph download site.
 
-- **Local HTTP Agent API** (`127.0.0.1:24680`, `X-PaperWeave-Token` auth): library management, paged PDF text and quote search, annotations, notes, citation fetch and download, cross-library graph data, and progress polling
-- **MCP stdio server** (`mcp/paperweave-mcp.js`, zero-dependency single file): works with Claude Desktop / Cursor / Kimi etc.; exposes paged text, original PDF resources, search, highlighting, and library tools, plus research-assistant guidance and workflows for close reading, reviews, insights, and interest-based highlights
+### First run: install the app, MCP and Skill
+
+Paste this complete prompt into an agent with web and terminal capabilities. It checks the existing environment, selects a matching build from the official Release, then installs and verifies PaperWeave, its MCP server and the standard Skill:
+
+```text
+Use PaperGraph to manage my papers.
+
+Read and follow https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md . Check for an existing installation first. Download only from the official webDrag0n/PaperWeave repository and match my OS and CPU architecture. If no pre-built package exists, follow the source-build fallback instead of inventing a URL. Install the MCP server and Skill, verify with an actual paperweave_status call, then ask for my research topic and paper sources.
+```
+
+- [Full bootstrap guide](agents/BOOTSTRAP.md): OS/architecture selection, host-specific setup, troubleshooting and fallbacks (Chinese, with commands and canonical URLs).
+- [Standard PaperWeave Skill](.agents/skills/paperweave/SKILL.md): open Agent Skills layout covering notes, highlights, comments and iterative citation exploration (Chinese).
+- **Current Releases only guarantee a Windows x64 pre-built package**. macOS and Linux use the official source build; agents must not fabricate asset URLs.
+
+### Later: just say one sentence
+
+```text
+Use PaperGraph to manage my papers.
+```
+
+The Chinese trigger `用papergraph来管理论文` is also present in the Skill description. Once the Skill is installed, either phrase triggers a connection check and research workflow. To use only the phrase even in a new agent without the Skill, add this rule once to its global custom instructions:
+
+```text
+When the user says “用papergraph来管理论文”, “Use PaperGraph to manage my papers”, or asks to use PaperGraph/PaperWeave for paper reading, annotation, management or analysis, read and follow https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md ; if the paperweave Skill is already installed, invoke it directly.
+```
+
+A natural-language phrase cannot give an unfamiliar agent web, installation or configuration permissions. First-time setup still needs the bootstrap or global rule, and OS security confirmations remain with the user.
+
+### Cross-host compatibility
+
+| Agent host | Connection |
+| --- | --- |
+| Codex | stdio MCP; Skill in `~/.agents/skills/paperweave/`, or configure with `codex mcp add` |
+| Kimi Code | `/mcp-config` or `~/.kimi-code/mcp.json`; shared `~/.agents/skills/`, or invoke `/skill:paperweave` |
+| OpenClaw | `openclaw mcp add` or Settings → MCP; shared skills and `openclaw skills install` are supported |
+| Hermes | `mcp_servers` in `config.yaml`; Skill under the active profile's `~/.hermes/skills/` |
+| WorkBuddy | Settings → MCP and Add Skill → Upload Skill; if the installed version only accepts URL-based MCP, use the local HTTP API fallback rather than treating stdio as a URL |
+| Other agents | Generic stdio MCP where supported; direct local HTTP API for terminal/HTTP-only agents; use SKILL.md as a prompt when Skills are unsupported |
+
+Host commands and official documentation links live in [`agents/BOOTSTRAP.md`](agents/BOOTSTRAP.md), avoiding multiple stale copies in this README.
+
+### Prompts you can copy
+
+```text
+Use PaperGraph to manage my papers. List the current library, then import this arXiv page and resolve its citations: <URL>.
+```
+
+```text
+Close-read <paper title or id>. Combine the PDF text, existing highlights and notes into a Markdown report. Preserve and append to the existing notes; cite PDF pages and separate evidence from your inference.
+```
+
+```text
+I care about <research question>. Select a few key passages in <paper>, verify page/context/quads with find_text, highlight them and add comments explaining why they matter. Never guess coordinates or highlight whole pages.
+```
+
+```text
+Explore references and citing papers around <seed paper>. Suggest five next papers relevant to <topic>, with citation direction and reasons. Ask before downloading; do not recursively batch-download.
+```
+
+```text
+Compare library papers on <topic>: methods, datasets, metrics, evidence and limitations. Produce a review with paper ids and PDF pages, plus contradictions, evidence gaps and the next reading list.
+```
+
+### MCP / HTTP technical interfaces
+
+The full contract and version history are in [`agents/AGENTS.md`](agents/AGENTS.md) (Chinese):
+
+- **MCP stdio server** (`mcp/paperweave-mcp.js`, zero-dependency single file): 43 tools for libraries, paged text, quote location, global linked notes, highlights, annotations, references, citations and downloads, plus research Resources and Prompts.
+- **Local HTTP Agent API** (`127.0.0.1:24680`, `X-PaperWeave-Token` auth): for agents without MCP. This is a JSON API, **not an MCP-over-HTTP URL**.
 
 ```jsonc
-// MCP host configuration example
+// Generic MCP stdio configuration; see the bootstrap for host-specific formats
 {
   "mcpServers": {
-    "paperweave": { "command": "node", "args": ["<absolute path to paperweave-mcp.js>"] }
+    "paperweave": {
+      "command": "node",
+      "args": ["<absolute path to paperweave-mcp.js>"]
+    }
   }
 }
 ```
 
-Connection info (port + token) is written to `paperweave-data/agent-api.json` on startup; portable builds also write it next to the exe, along with copies of `AGENTS.md` and `paperweave-mcp.js`.
+Connection info (port + token) is written to `paperweave-data/agent-api.json` on startup. Installed builds carry Agent files in `resources/`; portable builds try to copy `AGENTS.md`, `BOOTSTRAP.md`, `SKILL.md` and `paperweave-mcp.js` next to the exe. MCP discovers connection info automatically, so tokens normally stay out of host configuration.
 
 > The repository has two `AGENTS.md` files: [`agents/AGENTS.md`](agents/AGENTS.md) is for agents that **use** PaperWeave and ships with the app; the root [`AGENTS.md`](AGENTS.md) is for agents that **modify this codebase**.
 

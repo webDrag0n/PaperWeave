@@ -6,11 +6,14 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 
 | 命令 | 脚本 | 需要 Electron | 覆盖范围 |
 | --- | --- | --- | --- |
-| `npm run storetest` | `store-test.js` | 否 | 全局论文与跨库关系、目录复制与持久化、禁止覆盖、全局删除 |
+| `npm run agentdoctest` | `agent-docs-test.js` | 否 | 跨 Agent 引导、Skill 工具名、文档链接与安装包分发内容 |
+| `npm run storetest` | `store-test.js` | 否 | 全局论文与跨库关系、目录复制与持久化、禁止覆盖、全局删除、原子写入短暂锁退避 |
+| `npm run notest` | `note-store-test.js`、`note-core-test.js`、`note-web-test.js` | 否 | 旧笔记迁移、主笔记同步、多论文关联、删除恢复、修订冲突、内链补全、本地联想与网页存储 |
 | `npm run yeartest` | `pubyear-test.js` | 否 | arXiv 编号年份、出版标记、创建日期约束、存量修复、网页镜像一致性 |
 | `npm run graphtest` | `graph-layout-test.js` | 否 | 时间线年份布局、上下游谱系收集、多选节点间全部路径 |
 | `npm run downloadtest` | `adaptive-scheduler-test.js`、`download-service-test.js` | 否 | 调度器并发与退避、批量下载、去重、哈希竞态、自动建边、失败记录与重试信息 |
 | `npm run citationtest` | `citation-index-test.js`、`reference-extraction-test.js` | 否 | 引用索引、参考文献定位与切分、主进程与网页版实现的一致性 |
+| `npm run pdfexporttest` | `pdf-export-test.js` | 否 | 图像页面 PDF 写入、重新解析、页面尺寸与无效输入 |
 | `npm run exttest` | `ext-api-test.js`、`connector-background-test.js` | 否 | 插件相关接口（`import-web`、CORS、鉴权、配对）、插件后台脚本 |
 | `npm run apitest` | `api-test.js` | 是，无窗口 | Agent HTTP API 全流程 |
 | `npm run mcptest` | `mcp-test.js` | 是，无窗口 | MCP 握手、工具、资源、提示模板 |
@@ -18,7 +21,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 
 两个聚合命令：
 
-- `npm test`：前六个套件。不启动 Electron，通常几十秒内完成，每次改动后都应运行，也是 CI 在每个 PR 上执行的内容。
+- `npm test`：上述不依赖 Electron 的套件。通常几十秒内完成，每次改动后都应运行，也是 CI 在每个 PR 上执行的内容。
 - `npm run test:e2e`：后三个套件，耗时数分钟。
 
 在 v1.3.0 上的基线：`apitest` 48 项、`mcptest` 49 项、`selftest` 225 项，全部通过。用例数会随功能增长，以运行器输出为准，文档中不再维护具体数字。
@@ -41,6 +44,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 直接 `require` 被测模块，用 `node:assert/strict` 断言。`main/service.js` 支持注入 `fetch` 与 `referencesOnline`，因此下载相关测试不访问网络。
 
 - `store-test.js` 在 `.tmp/store-test-<pid>/` 验证全局视图与目录复制，结束后清理。
+- `note-store-test.js` 在 `.tmp/note-store-test-<pid>/` 验证旧笔记迁移、主笔记镜像、多论文关联与删除恢复；`note-core-test.js` 直接导入 `shared/note-core.mjs` 验证补全、内链、反链和可解释联想；`note-web-test.js` 用隔离 localStorage 直接执行 `webBridge` 的同等语义，均不依赖网络。
 - `pubyear-test.js` 含四篇问题论文的纯文本与存量数据回归；`.tmp/year-samples/<arxiv-id>.pdf` 存在时还会验证真实 PDF，缺失则跳过，不要求联网。
 - `download-service-test.js` 在 `.tmp/download-service-test/` 下创建临时数据。
 - 真实论文回归依赖 `.tmp/2603.01966.pdf`。这个文件不入库，需要时自行下载 arXiv:2603.01966 的 PDF 放到该路径。文件不存在时（全新克隆与 CI 都是这种情况），`reference-extraction-test.js` 打印 `SKIP` 并继续，`download-service-test.js` 改用 `assets/samples/attention.pdf` 验证同一条路径。新增用例不得无条件依赖 `.tmp/` 下的文件。
@@ -56,14 +60,14 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 
 ### `selftest`
 
-`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
+`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、渲染 PDF 重新打开与像素检查、全局笔记补全／预览／关联／反链／冲突／恢复／页码回跳、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
 
 需要了解的行为：
 
 - **窗口会显示并在截图时置顶抢占焦点**，运行期间不要操作电脑。
 - 数据目录为 `.selftest-data/`，每次运行前清空。
 - 截图写入 `shots/`，报告写入 `selftest-report.json`，两者都不入库。
-- 整体超时 150 秒，超时以退出码 2 结束。
+- 整体超时 420 秒，超时以退出码 2 结束。
 - 样例论文来自 `assets/samples/`，由 `tools/make_samples.py` 生成（需要 Python 与 `reportlab`）。修改样例后，依赖其内容的断言需要一并调整。
 
 README 中的截图取自 `shots/`，更新界面后把需要展示的截图复制到 `README.assets/`。

@@ -7,6 +7,16 @@ export async function runSelftest(ctx) {
     console.log((cond ? 'PASS' : 'FAIL') + ' | ' + name + (detail ? ' | ' + detail : ''));
   };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const waitFor = async (fn, timeout = 10000) => {
+    const deadline = Date.now() + timeout;
+    let value;
+    do {
+      value = await fn();
+      if (value) return value;
+      await sleep(100);
+    } while (Date.now() < deadline);
+    return value;
+  };
 
   try {
     // ---------- 1. 批量导入示例论文 ----------
@@ -22,6 +32,10 @@ export async function runSelftest(ctx) {
     check('论文库列表为 6 篇', state.papers.length === 6, 'count=' + state.papers.length);
     renderLibrary();
     await sleep(400);
+    const startupAppRect = document.querySelector('#app').getBoundingClientRect();
+    const startupTopbarRect = document.querySelector('#topbar').getBoundingClientRect();
+    check('启动时顶栏完整显示且未被视口裁切', startupAppRect.top === 0 && startupTopbarRect.top === 0 && startupTopbarRect.bottom <= window.innerHeight,
+      `app=${startupAppRect.top},${startupAppRect.bottom} topbar=${startupTopbarRect.top},${startupTopbarRect.bottom} viewport=${window.innerHeight} scroll=${window.scrollY}`);
     check('批量与导入归属论文库工具栏', document.querySelector('#btnBulkMode').parentElement.id === 'libraryToolbar' && document.querySelector('#btnImport').parentElement.id === 'libraryToolbar');
     check('顶栏不再显示库级批量导入', !document.querySelector('.top-actions').contains(document.querySelector('#btnBulkMode')) && !document.querySelector('.top-actions').contains(document.querySelector('#btnImport')));
     check('顶栏不显示插件按钮', !document.querySelector('#btnExt'));
@@ -32,10 +46,15 @@ export async function runSelftest(ctx) {
     check('存储设置显示当前 PDF 与数据目录', !document.querySelector('#settingsModal').classList.contains('hidden') && document.querySelector('#settingsLibraryDir').textContent === settingsInfo.libraryDir && document.querySelector('#settingsDataDir').textContent === settingsInfo.dataDir);
     document.querySelector('#settingsClose').click();
     check('存储设置弹窗关闭', document.querySelector('#settingsModal').classList.contains('hidden'));
-    check('全部下拉菜单统一圆角与自定义箭头', [...document.querySelectorAll('select')].every(el => {
+    check('全部下拉菜单统一尺寸、圆角、焦点与自定义箭头', [...document.querySelectorAll('select, #graphAuthorSummary')].every(el => {
       const style = getComputedStyle(el);
-      return parseFloat(style.borderTopLeftRadius) >= 8 && style.appearance === 'none' && style.backgroundImage.includes('data:image/svg+xml');
-    }));
+      return parseFloat(style.borderTopLeftRadius) === 10 && parseFloat(style.minHeight) >= 34 && parseFloat(style.paddingLeft) >= 10 && style.appearance === 'none' && style.backgroundImage.includes('data:image/svg+xml');
+    }), `count=${document.querySelectorAll('select, #graphAuthorSummary').length}`);
+    check('Material 按钮与 macOS Vibrancy 表面统一应用', ['#btnImport', '.card'].every(selector => parseFloat(getComputedStyle(document.querySelector(selector)).borderTopLeftRadius) >= 10) && ['#topbar', '#libSidebar'].every(selector => {
+      const filter = getComputedStyle(document.querySelector(selector)).backdropFilter;
+      return filter.includes('blur(30px)') && /saturate\((1\.8|180%)\)/.test(filter);
+    }) && getComputedStyle(document.querySelector('.card')).backdropFilter.includes('blur(24px)'),
+    ['#topbar', '#libSidebar', '.card'].map(selector => getComputedStyle(document.querySelector(selector)).backdropFilter).join(' | '));
     await bridge.selftestShot('01-library');
 
     // ---------- 2. 元数据提取 ----------
@@ -70,18 +89,27 @@ export async function runSelftest(ctx) {
       attention ? 'cites=' + citesOf(attention.id).length : '');
 
     // ---------- 4. 打开阅读器，渲染 PDF ----------
+    const checkReaderChrome = (name) => {
+      const appRect = document.querySelector('#app').getBoundingClientRect();
+      const topbarRect = document.querySelector('#topbar').getBoundingClientRect();
+      check(name, appRect.top === 0 && topbarRect.top === 0 && window.scrollY === 0,
+        `app=${appRect.top} topbar=${topbarRect.top} window=${window.scrollY} html=${document.documentElement.scrollTop} body=${document.body.scrollTop} main=${document.querySelector('#main').scrollTop} reader=${document.querySelector('#readerView').scrollTop}`);
+    };
     check('目标论文在库中', !!attention);
     await openReader(attention.id);
     await sleep(600);
+    checkReaderChrome('打开论文后顶栏保持完整');
     const viewer = window.__pg.viewer;
     check('PDF 阅读器打开', viewer && viewer.pages.length === 3);
+    check('阅读工具全部位于左侧栏', !!document.querySelector('#outlineRail .reader-controls') && !document.querySelector('#readerHeader .reader-controls'));
+    check('左侧阅读工具按纵向排列', getComputedStyle(document.querySelector('#outlineRail .reader-controls')).flexDirection === 'column');
     check('打开论文时加载正文引用索引', viewer && viewer.citationEntries.length > 0, 'entries=' + (viewer ? viewer.citationEntries.length : 0));
     await sleep(1200);
     check('首屏页面即时渲染', viewer && viewer.pages[0].rendered && viewer.pages[0].viewport);
     // 滚动到底部触发懒渲染
     document.querySelector('#pdfScroll').scrollTop = 999999;
-    await sleep(1500);
-    check('滚动后懒渲染完成', viewer && viewer.pages.every(p => p.rendered && p.viewport));
+    const lazyRendered = await waitFor(() => viewer && viewer.pages.every(p => p.rendered && p.viewport), 20000);
+    check('滚动后懒渲染完成', !!lazyRendered, viewer && `rendered=${viewer.pages.filter(p => p.rendered).length}/${viewer.pages.length}`);
     const textSpans = document.querySelectorAll('#pdfPages .pdf-page:nth-child(1) .textLayer span').length;
     check('文本层可用于选择', textSpans > 10, 'spans=' + textSpans);
 
@@ -107,26 +135,43 @@ export async function runSelftest(ctx) {
     document.querySelector('#btnOutlineClose').click();
     check('目录侧边栏收起', document.querySelector('#outlinePanel').classList.contains('hidden'));
     const jumped = await viewer.jumpToPage(2);
-    await sleep(900);
-    check('页码跳转', jumped && viewer.pages[1].rendered && viewer.visiblePageNum() === 2, 'cur=' + viewer.visiblePageNum());
+    const reachedPage = await waitFor(() => viewer.visiblePageNum() === 2, 15000);
+    check('页码跳转', jumped && viewer.pages[1].rendered && !!reachedPage, 'cur=' + viewer.visiblePageNum());
+    checkReaderChrome('页码跳转后顶栏保持完整');
 
     // ---------- 4.6 阅读器增强：适应宽度 / 侧栏收起 / 阅读位置记忆 ----------
     document.querySelector('#btnFitWidth').click();
     await sleep(600);
     check('适应宽度缩放', document.querySelector('#zoomLabel').textContent === '100%', document.querySelector('#zoomLabel').textContent);
+    check('右侧面板收起按钮位于面板内部', document.querySelector('#btnTogglePanel').parentElement.parentElement.id === 'readerPanel');
+    check('右侧分类竖向排列', getComputedStyle(document.querySelector('#readerPanel .tabs')).flexDirection === 'column'
+      && getComputedStyle(document.querySelector('#readerPanel .tab')).writingMode === 'vertical-rl');
     document.querySelector('#btnTogglePanel').click();
     await sleep(800);
-    check('右侧面板收起', document.querySelector('#readerPanel').classList.contains('hidden'));
+    check('右侧面板收起且分类仍可用', document.querySelector('#readerPanel').classList.contains('collapsed')
+      && document.querySelector('#btnTogglePanel').getBoundingClientRect().width > 0);
     document.querySelector('#btnTogglePanel').click();
     await sleep(800);
-    check('右侧面板展开', !document.querySelector('#readerPanel').classList.contains('hidden'));
+    check('右侧面板展开', !document.querySelector('#readerPanel').classList.contains('collapsed'));
+    document.querySelector('#readerPanel .tab.active').click();
+    await sleep(200);
+    check('点击当前分类收起对应面板', document.querySelector('#readerPanel').classList.contains('collapsed'));
+    document.querySelector('.tab[data-tab="refs"]').click();
+    await sleep(300);
+    check('点击其他分类重新展开并切换', !document.querySelector('#readerPanel').classList.contains('collapsed')
+      && document.querySelector('.tab[data-tab="refs"]').classList.contains('active')
+      && !document.querySelector('#tab-refs').classList.contains('hidden'));
     // 阅读位置记忆：当前停留在第 2 页，等待滚动防抖保存
-    await sleep(1400);
-    const lpPaper = await bridge.getPaper(attention.id);
+    let lpPaper;
+    await waitFor(async () => {
+      lpPaper = await bridge.getPaper(attention.id);
+      return (lpPaper.lastPage || 0) >= 2;
+    }, 15000);
     check('阅读位置已记忆', (lpPaper.lastPage || 0) >= 2, 'lastPage=' + lpPaper.lastPage);
     await openReader(attention.id);
-    await sleep(1200);
-    check('重开后恢复阅读位置', viewer.visiblePageNum() === lpPaper.lastPage, 'cur=' + viewer.visiblePageNum());
+    const restoredPage = await waitFor(() => viewer.visiblePageNum() === lpPaper.lastPage, 15000);
+    check('重开后恢复阅读位置', !!restoredPage, `cur=${viewer.visiblePageNum()} expected=${lpPaper.lastPage}`);
+    checkReaderChrome('恢复阅读位置后顶栏保持完整');
 
     // ---------- 4.7 引用面板：未入库条目与下载入口 ----------
     document.querySelector('.tab[data-tab="refs"]').click();
@@ -208,7 +253,9 @@ export async function runSelftest(ctx) {
     check('文字批注保留下划线标记', !!noteUnderline && noteUnderline.getBoundingClientRect().height <= 3);
     const noteBackground = viewer.pages[0].hlLayer.querySelector('.hl-box[data-annotation-id="a_test_hl"]:not(.annotation-underline)');
     check('文字批注同时保留原高亮底色', !!noteBackground && noteBackground.getBoundingClientRect().height > noteUnderline.getBoundingClientRect().height + 4);
-    check('批注包导入导出入口存在', !!document.querySelector('#btnExportPackage') && !!document.querySelector('#btnImportPackage'));
+    check('分享图标与两种导出选项存在', !!document.querySelector('#btnExportShare svg') && !!document.querySelector('#btnExportRenderedPdf') && !!document.querySelector('#btnExportPackage') && !!document.querySelector('#btnImportPackage'));
+    document.querySelector('#exportShare').dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }));
+    check('悬浮分享图标展开导出菜单', !document.querySelector('#exportMenu').classList.contains('hidden') && document.querySelector('#btnExportShare').getAttribute('aria-expanded') === 'true');
     window.getSelection().removeAllRanges();
     const highlightRect = viewer.pages[0].wrap.getBoundingClientRect();
     const highlightClick = () => viewer.pages[0].wrap.dispatchEvent(new MouseEvent('click', {
@@ -596,6 +643,67 @@ export async function runSelftest(ctx) {
     await sleep(300);
     await bridge.selftestShot('03-reader-annot');
 
+    // ---------- 6.5 渲染 PDF：真实生成并重新打开，检查页面与批注像素 ----------
+    let renderedBytes = null;
+    let renderedSaveResult = null;
+    const originalRenderedExport = bridge.exportRenderedPdf;
+    const invalidRenderedResult = await originalRenderedExport(attention.id, new Uint8Array([1, 2, 3, 4]));
+    check('渲染 PDF 保存接口拒绝无效字节', invalidRenderedResult && !invalidRenderedResult.ok && invalidRenderedResult.error.includes('有效的 PDF'), JSON.stringify(invalidRenderedResult));
+    bridge.exportRenderedPdf = async (paperId, bytes) => {
+      renderedBytes = bytes.slice();
+      renderedSaveResult = await originalRenderedExport(paperId, bytes);
+      return renderedSaveResult;
+    };
+    document.querySelector('#btnExportRenderedPdf').click();
+    for (let i = 0; i < 150 && !renderedSaveResult; i++) await sleep(200);
+    bridge.exportRenderedPdf = originalRenderedExport;
+    check('渲染 PDF 经分享菜单导出并通过 IPC 保存', renderedSaveResult && renderedSaveResult.ok && /rendered-selftest\.pdf$/.test(renderedSaveResult.path || ''), JSON.stringify(renderedSaveResult));
+    check('渲染 PDF 字节格式正确', renderedBytes && new TextDecoder('latin1').decode(renderedBytes.subarray(0, 5)) === '%PDF-', renderedBytes ? 'bytes=' + renderedBytes.length : '未生成文件');
+    if (renderedBytes) {
+      const pdfjs = await import('pdfjs');
+      const renderedDoc = await pdfjs.getDocument({ data: renderedBytes.slice() }).promise;
+      check('渲染 PDF 可由阅读器重新打开且页数完整', renderedDoc.numPages === 3, 'pages=' + renderedDoc.numPages);
+      const exportPixels = async pageNumber => {
+        const page = await renderedDoc.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 1 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const context = canvas.getContext('2d');
+        await page.render({ canvasContext: context, viewport }).promise;
+        return { page, viewport, data: context.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+      };
+      const firstExport = await exportPixels(1);
+      check('渲染 PDF 每页右侧扩展 320pt 批注区域', Math.abs(firstExport.page.view[2] - viewer.pages[0].viewport1.width - 320) < 0.01, `width=${firstExport.page.view[2]}`);
+      let highlightPixels = 0;
+      for (let y = Math.floor(firstExport.height * 0.1); y < Math.floor(firstExport.height * 0.13); y++) {
+        for (let x = Math.floor(viewer.pages[0].viewport1.width * 0.1); x < Math.floor(viewer.pages[0].viewport1.width * 0.6); x++) {
+          const at = (y * firstExport.width + x) * 4;
+          const r = firstExport.data[at], g = firstExport.data[at + 1], b = firstExport.data[at + 2];
+          if (Math.max(r, g, b) - Math.min(r, g, b) > 30) highlightPixels++;
+        }
+      }
+      check('高亮颜色已固化到导出页面', highlightPixels > 20, 'pixels=' + highlightPixels);
+      const secondExport = await exportPixels(2);
+      let stickyPixels = 0;
+      for (let y = Math.floor(secondExport.height * 0.4) - 12; y < Math.floor(secondExport.height * 0.4) + 12; y++) {
+        for (let x = Math.floor(viewer.pages[1].viewport1.width * 0.3) - 12; x < Math.floor(viewer.pages[1].viewport1.width * 0.3) + 12; x++) {
+          const at = (y * secondExport.width + x) * 4;
+          const r = secondExport.data[at], g = secondExport.data[at + 1], b = secondExport.data[at + 2];
+          if (r > g + 30 && r > b + 30) stickyPixels++;
+        }
+      }
+      let sidebarTextPixels = 0;
+      for (let y = 0; y < secondExport.height; y += 2) {
+        for (let x = Math.floor(viewer.pages[1].viewport1.width) + 12; x < secondExport.width; x += 2) {
+          const at = (y * secondExport.width + x) * 4;
+          if (secondExport.data[at] < 140 && secondExport.data[at + 1] < 140 && secondExport.data[at + 2] < 140) sidebarTextPixels++;
+        }
+      }
+      check('便利贴与侧栏批注文字已固化到导出页面', stickyPixels > 10 && sidebarTextPixels > 20, `sticky=${stickyPixels} sidebar=${sidebarTextPixels}`);
+      await renderedDoc.destroy();
+    }
+
     // ---------- 7. 笔记 ----------
     const md = '# 阅读笔记\n\n- Transformer 完全抛弃循环结构\n- **自注意力**是关键\n\n> 后续看 BERT';
     await bridge.updatePaper(attention.id, { notes: md });
@@ -604,6 +712,116 @@ export async function runSelftest(ctx) {
     const { renderMarkdown } = await import('./markdown.js');
     const html = renderMarkdown(reloaded.notes);
     check('Markdown 预览渲染', html.includes('<h1>') && html.includes('<strong>') && html.includes('<blockquote>'), html.slice(0, 120));
+
+    // ---------- 7.5 全局双链笔记工作台 ----------
+    const notesWorkspace = ctx.notesWorkspace || window.__pg.notesWorkspace;
+    await notesWorkspace.init();
+    await notesWorkspace.refresh();
+    check('旧论文笔记迁移出主笔记指针', !!reloaded.primaryNoteId);
+    showView('notes');
+    await sleep(120);
+    await notesWorkspace.openNote(reloaded.primaryNoteId);
+    check('全局笔记中心显示迁移主笔记', state.view === 'notes' && notesWorkspace.currentId === reloaded.primaryNoteId && document.querySelector('#notesList').textContent.includes('阅读笔记'));
+    document.querySelector('#btnNotesBack').click();
+    check('笔记页可退出并返回论文库', state.view === 'library' && document.querySelector('#libraryView').classList.contains('hidden') === false && document.querySelector('#notesView').classList.contains('hidden'));
+    showView('notes');
+    await sleep(120);
+    await notesWorkspace.openNote(reloaded.primaryNoteId);
+    document.querySelector('#btnNewNote').click();
+    await sleep(120);
+    const globalNoteId = notesWorkspace.currentId;
+    check('新建独立笔记', !!globalNoteId && globalNoteId !== reloaded.primaryNoteId && notesWorkspace.currentNote().paperIds.length === 0);
+    const noteTitleInput = document.querySelector('#noteEditorMount .note-title-input');
+    const noteContentInput = document.querySelector('#noteEditorMount .note-content-input');
+    noteTitleInput.value = '跨论文综述';
+    noteTitleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    noteContentInput.value = '# 综述\n\n[[Attention';
+    noteContentInput.setSelectionRange(noteContentInput.value.length, noteContentInput.value.length);
+    noteContentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(60);
+    check('笔记双链自动补全出现', !document.querySelector('#noteEditorMount .note-completion').classList.contains('hidden') && document.querySelectorAll('#noteEditorMount .note-completion-item').length > 0);
+    noteContentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    check('补全插入稳定笔记 id', noteContentInput.value.includes('[[' + reloaded.primaryNoteId));
+    noteContentInput.value += '\n@Attention';
+    noteContentInput.setSelectionRange(noteContentInput.value.length, noteContentInput.value.length);
+    noteContentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(60);
+    noteContentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    check('论文提及插入稳定论文 id', noteContentInput.value.includes('[[' + attention.id));
+    noteContentInput.value += '\n/todo';
+    noteContentInput.setSelectionRange(noteContentInput.value.length, noteContentInput.value.length);
+    noteContentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(60);
+    noteContentInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    check('斜杠命令自动补全待办', noteContentInput.value.includes('- [ ]'));
+    noteContentInput.value += '\n\n**即时预览**';
+    noteContentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(80);
+    check('分屏即时预览渲染 Markdown 与内链', !!document.querySelector('#noteEditorMount .note-live-preview strong') && !!document.querySelector('#noteEditorMount .note-live-preview [data-note-id]') && !!document.querySelector('#noteEditorMount .note-live-preview [data-paper-id]'));
+    await notesWorkspace.flush();
+    check('独立笔记自动保存与修订递增', (await bridge.getNote(globalNoteId)).revision > 1 && (await bridge.getNote(globalNoteId)).title === '跨论文综述');
+    document.querySelector('[data-add-paper]').click();
+    await sleep(40);
+    const paperPicker = document.querySelector('.note-picker-modal');
+    const paperPickerInput = paperPicker.querySelector('input');
+    paperPickerInput.value = 'BERT';
+    paperPickerInput.dispatchEvent(new Event('input', { bubbles: true }));
+    paperPicker.querySelector('[data-id="' + bert.id + '"]').click();
+    await sleep(120);
+    check('已有笔记关联另一篇论文', (await bridge.getNote(globalNoteId)).paperIds.includes(bert.id));
+    document.querySelector('[data-primary-paper="' + bert.id + '"]').click();
+    await sleep(120);
+    check('设为主笔记同步旧论文字段', (await bridge.getPaper(bert.id)).primaryNoteId === globalNoteId && (await bridge.getPaper(bert.id)).notes.includes('即时预览'));
+    document.querySelector('[data-unlink-paper="' + bert.id + '"]').click();
+    await sleep(120);
+    check('解除关联不删除笔记正文', !(await bridge.getNote(globalNoteId)).paperIds.includes(bert.id) && (await bridge.getNote(globalNoteId)).content.includes('即时预览'));
+    await notesWorkspace.openNote(reloaded.primaryNoteId);
+    check('反向链接指向独立综述', !!document.querySelector('#noteContextPanel [data-open-note="' + globalNoteId + '"]'));
+    await notesWorkspace.openNote(globalNoteId);
+    const conflictRevision = notesWorkspace.editor.current.revision;
+    notesWorkspace.editor.textarea.value = '本地冲突草稿';
+    notesWorkspace.editor.textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await bridge.updateNote(globalNoteId, { content: '外部冲突版本', revision: conflictRevision });
+    await notesWorkspace.refresh();
+    check('外部修改产生冲突且保留本地草稿', !document.querySelector('#noteEditorMount .note-conflict').classList.contains('hidden') && notesWorkspace.editor.textarea.value === '本地冲突草稿');
+    document.querySelector('#noteEditorMount [data-conflict="mine"]').click();
+    await sleep(120);
+    await notesWorkspace.flush();
+    check('明确保留我的版本后才覆盖外部内容', (await bridge.getNote(globalNoteId)).content === '本地冲突草稿');
+    const previousConfirm = window.confirm;
+    window.confirm = () => true;
+    await notesWorkspace.deleteCurrent(false);
+    window.confirm = previousConfirm;
+    await notesWorkspace.openNote(globalNoteId);
+    check('最近删除保留笔记与恢复入口', !!(await bridge.getNote(globalNoteId)).deletedAt && !!document.querySelector('[data-note-action="restore"]'));
+    document.querySelector('[data-note-action="restore"]').click();
+    await sleep(120);
+    check('恢复最近删除笔记', (await bridge.getNote(globalNoteId)).deletedAt === null);
+    await notesWorkspace.openPaper(attention.id, 2);
+    await sleep(200);
+    check('笔记页码链接打开对应 PDF 页', state.view === 'reader' && state.readerPaperId === attention.id && window.__pg.viewer.visiblePageNum() === 2);
+    document.querySelector('#btnBackLib').click();
+    await sleep(120);
+    check('从论文返回原笔记工作流', state.view === 'notes');
+    await openReader(attention.id);
+    document.querySelector('[data-tab="notes"]').click();
+    window.__pg.viewer._boundPopup = { text: 'Self-attention is the key evidence.', pageNum: 1, quads: [] };
+    document.querySelector('#selToNote').click();
+    await sleep(120);
+    check('PDF 选文摘录到关联笔记并带页码', notesWorkspace.editor.textarea.value.includes('Self-attention is the key evidence.') && notesWorkspace.editor.textarea.value.includes('#page=1'));
+    await notesWorkspace.flush();
+    showView('notes');
+    await sleep(120);
+    await notesWorkspace.openNote(globalNoteId);
+    notesWorkspace.editor.titleInput.value = 'Transformer 研究综述';
+    notesWorkspace.editor.titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+    notesWorkspace.editor.textarea.value = '# Transformer 研究综述\n\n## 核心脉络\n\n- 自注意力取代循环结构\n- 位置编码保留序列信息\n- [x] 对照原始论文证据\n\n> 关键结论需要回到具体页码核对。\n\n参见 [[' + reloaded.primaryNoteId + '|Attention 精读笔记]] 与 [[' + attention.id + '#page=1|原始论文 · 第 1 页]]。';
+    notesWorkspace.editor.textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    await notesWorkspace.flush();
+    await notesWorkspace.linkPaper(attention.id);
+    await sleep(300);
+    check('本地联想显示关联原因与相关笔记', document.querySelector('#noteContextPanel').textContent.includes('关联同一论文') && document.querySelector('#noteContextPanel').textContent.includes('相关笔记'));
+    await bridge.selftestShot('09-notes');
 
     // ---------- 8. 元数据编辑 ----------
     await bridge.updatePaper(attention.id, { tags: ['transformer', 'NLP'] });
@@ -617,6 +835,15 @@ export async function runSelftest(ctx) {
     await bridge.selftestShot('04-graph');
     check('3D 图谱构建', graph && graph.nodes.length === 6, 'nodes=' + (graph && graph.nodes.length));
     check('图谱边数量与链接一致', graph && graph.edges.length === state.links.length, `edges=${graph && graph.edges.length} links=${state.links.length}`);
+    const legend = document.querySelector('#graphLegend');
+    check('图例底部提示固定为三行', document.querySelectorAll('#graphLegend .legend-tip > span').length === 3
+      && [...document.querySelectorAll('#graphLegend .legend-tip > span')].every(line => getComputedStyle(line).display === 'block'));
+    check('图例使用窄栏且默认半透明', legend.getBoundingClientRect().width <= 190 && parseFloat(getComputedStyle(legend).opacity) < 1,
+      `width=${legend.getBoundingClientRect().width} opacity=${getComputedStyle(legend).opacity}`);
+    legend.focus();
+    await sleep(250);
+    check('图例 hover／focus 后恢复实心', parseFloat(getComputedStyle(legend).opacity) === 1, getComputedStyle(legend).opacity);
+    legend.blur();
 
     const graphSearchInput = document.querySelector('#searchInput');
     graphSearchInput.value = 'transformer';
@@ -673,13 +900,16 @@ export async function runSelftest(ctx) {
         const lastIndex = graph.timelineColumns.length - 1;
         yearSelect.value = graph.timelineColumns[lastIndex].key;
         yearSelect.dispatchEvent(new Event('change'));
-        await sleep(750);
+        await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
         check('年份下拉跳转定位相机', graph.activeTimelineKey === graph.timelineColumns[lastIndex].key && Math.abs(graph.controls.target.x - graph.timelineColumns[lastIndex].x) < 0.01);
         document.querySelector('#graphPrevYear').click();
-        await sleep(750);
+        await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
         check('上一年按钮跳转', graph.activeTimelineKey === graph.timelineColumns[lastIndex - 1].key);
         document.querySelector('#graphNextYear').click();
-        await sleep(750);
+        await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
         check('下一年按钮返回', graph.activeTimelineKey === graph.timelineColumns[lastIndex].key);
         const distanceBeforeZoom = graph.camera.position.distanceTo(graph.controls.target);
         document.querySelector('#graphZoomIn').click();
@@ -690,7 +920,8 @@ export async function runSelftest(ctx) {
         await sleep(350);
         check('时间线缩小恢复相机距离', Math.abs(graph.camera.position.distanceTo(graph.controls.target) - distanceBeforeZoom) < 0.1);
         document.querySelector('#graphZoomFit').click();
-        await sleep(750);
+        await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
         check('适配全图保持当前年份', graph.activeTimelineKey === graph.timelineColumns[lastIndex].key);
       }
       const graphCanvas = graph.renderer.domElement;
@@ -740,7 +971,8 @@ export async function runSelftest(ctx) {
       check('Ctrl 滚轮只纵向缩放', axisGuide.geometry.attributes.position.getY(1) > beforeAxisY && Math.abs(axisNode.pos.x - beforeCtrlX) < 1e-6 && Math.abs(graph.camera.position.distanceTo(graph.controls.target) - beforeAxisDistance) < 0.01);
       check('纵向缩放论文标签字号不变', Math.abs(labelPixels() - beforeAxisLabelSize) < 0.2);
       graph.fitView();
-      await sleep(750);
+      await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
       const lineageBtn = document.querySelector('#graphSideLineage');
       check('单篇论文发展史入口存在', !!lineageBtn);
       if (lineageBtn) {
@@ -750,7 +982,8 @@ export async function runSelftest(ctx) {
         const sideBounds = document.querySelector('#graphSide').getBoundingClientRect();
         check('年份标尺避让论文详情栏', rulerBounds.right <= sideBounds.left - 10, `rulerRight=${rulerBounds.right} sideLeft=${sideBounds.left}`);
         graph.fitView();
-        await sleep(750);
+        await waitFor(() => !graph._camAnim, 10000);
+      await sleep(50);
         const maxNodeScreenX = Math.max(...graph.nodes.map(n => (n.pos.clone().project(graph.camera).x * 0.5 + 0.5) * graph.renderer.domElement.clientWidth));
         check('时间线节点适配时避让详情栏', maxNodeScreenX <= sideBounds.left - 8, `nodeRight=${maxNodeScreenX.toFixed(1)} sideLeft=${sideBounds.left}`);
         lineageBtn.click();
@@ -1308,6 +1541,9 @@ export async function runSelftest(ctx) {
     const descEdit = document.querySelector('.lb-edit-desc');
     check('banner 简介进入编辑态', !!descEdit);
     descEdit.value = '默认库简介';
+    await refreshData();
+    check('内联编辑期间刷新不破坏输入框', document.querySelector('.lb-edit-desc') === descEdit && descEdit.value === '默认库简介');
+    descEdit.focus();
     descEdit.blur();
     await sleep(400);
     check('banner 编辑简介保存', (await bridge.listLibraries()).libraries[0].desc === '默认库简介');
@@ -1354,6 +1590,93 @@ export async function runSelftest(ctx) {
     bridge.importUrls = originalImportUrls;
     document.querySelector('#importCancel').click();
     check('导入弹窗关闭', document.querySelector('#importModal').classList.contains('hidden'));
+
+    // ---------- 11.12 低分辨率与窗口缩放 ----------
+    const layoutRect = (el) => {
+      if (!el || el.classList.contains('hidden')) return null;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    };
+    const layoutOverlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+    const checkLayoutPairs = (name, selectors) => {
+      const pairs = selectors.map(s => [s, layoutRect(document.querySelector(s))]).filter(x => x[1]);
+      const collisions = [];
+      for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+        if (layoutOverlap(pairs[i][1], pairs[j][1])) collisions.push(pairs[i][0] + ' × ' + pairs[j][0]);
+      }
+      check(name, collisions.length === 0, collisions.join(' | '));
+    };
+    const checkViewport = async (width, height) => {
+      const viewport = await bridge.selftestViewport(width, height);
+      await sleep(350);
+      check(`视口可缩放到 ${width}×${height}`, window.innerWidth === width && window.innerHeight === height,
+        `actual=${window.innerWidth}×${window.innerHeight}`);
+      check(`菜单栏在窗口创建时隐藏 ${width}×${height}`, viewport.menuBarAutoHide && !viewport.menuBarVisible,
+        `autoHide=${viewport.menuBarAutoHide} visible=${viewport.menuBarVisible}`);
+      const appRect = document.querySelector('#app').getBoundingClientRect();
+      const topbarRect = document.querySelector('#topbar').getBoundingClientRect();
+      check(`缩放后顶栏完整显示 ${width}×${height}`, appRect.top === 0 && topbarRect.top === 0 && topbarRect.bottom <= window.innerHeight,
+        `app=${appRect.top},${appRect.bottom} topbar=${topbarRect.top},${topbarRect.bottom} viewport=${window.innerHeight} scroll=${window.scrollY}`);
+      checkLayoutPairs(`顶栏无重叠 ${width}×${height}`, ['.brand', '.search-wrap', '.top-actions']);
+      check(`页面无横向溢出 ${width}×${height}`, document.documentElement.scrollWidth <= width && document.body.scrollWidth <= width,
+        `html=${document.documentElement.scrollWidth} body=${document.body.scrollWidth}`);
+
+      showView('library');
+      setLibSidebarCollapsedForTest(false);
+      renderLibrary();
+      await sleep(200);
+      check(`论文库视图无外层留白 ${width}×${height}`, ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].every(key => parseFloat(getComputedStyle(document.querySelector('#libraryView'))[key]) === 0));
+      checkLayoutPairs(`论文库工具栏无重叠 ${width}×${height}`, ['#libraryStats', '.sort-label', '#btnDiscover', '#btnBulkMode', '#btnImport', '#btnGraphFromLib']);
+      const toolbarButtons = [...document.querySelectorAll('#libraryToolbar button')].map(layoutRect).filter(Boolean);
+      check(`论文库工具按钮未挤出屏幕 ${width}×${height}`, toolbarButtons.every(r => r.left >= 0 && r.right <= width),
+        toolbarButtons.map(r => `${r.left.toFixed(0)}..${r.right.toFixed(0)}`).join(' | '));
+      if (width === 800) await bridge.selftestShot('12-responsive-library');
+
+      showView('graph');
+      document.querySelector('#graphSide').classList.add('hidden');
+      document.querySelector('#graphHopCtl').classList.add('hidden');
+      await sleep(250);
+      checkLayoutPairs(`图谱网络控件无重叠 ${width}×${height}`, ['.graph-back', '.graph-mode-switch', '.graph-filter', '#graphLegend']);
+      document.querySelector('[data-graph-mode="timeline"]').click();
+      await sleep(250);
+      checkLayoutPairs(`图谱时间线控件无重叠 ${width}×${height}`, ['.graph-back', '.graph-mode-switch', '.graph-filter', '#graphLegend', '.graph-timeline-ruler', '.graph-timeline-ctl']);
+      if (width === 800) await bridge.selftestShot('12-responsive-graph');
+      document.querySelector('[data-graph-mode="network"]').click();
+      await openReader(attention.id);
+      await sleep(350);
+      checkLayoutPairs(`阅读器工具栏无重叠 ${width}×${height}`, ['#btnBackLib', '.reader-title']);
+      check(`阅读工具在小窗口仍位于左侧栏 ${width}×${height}`, document.querySelector('.reader-controls').parentElement.id === 'outlineRail'
+        && getComputedStyle(document.querySelector('.reader-controls')).flexDirection === 'column');
+      const readerBodyRect = layoutRect(document.querySelector('#readerBody'));
+      const pdfRect = layoutRect(document.querySelector('#pdfScroll'));
+      const panelRect = layoutRect(document.querySelector('#readerPanel'));
+      check(`阅读器底部无多余留白 ${width}×${height}`, parseFloat(getComputedStyle(document.querySelector('#pdfScroll')).paddingBottom) === 0);
+      check(`阅读器正文保持可用宽度 ${width}×${height}`, pdfRect && pdfRect.width >= Math.min(280, width * .45),
+        pdfRect && `pdfWidth=${pdfRect.width.toFixed(1)}`);
+      check(`阅读器侧栏不挤压正文 ${width}×${height}`, !panelRect || !readerBodyRect || Math.abs(pdfRect.right - readerBodyRect.right) < 2 || width > 900,
+        panelRect && `pdfRight=${pdfRect.right.toFixed(1)} bodyRight=${readerBodyRect.right.toFixed(1)} panel=${getComputedStyle(document.querySelector('#readerPanel')).position}`);
+      check(`阅读器按钮文字不纵向换行 ${width}×${height}`, [...document.querySelectorAll('#readerHeader button, .reader-controls button')].every(el => getComputedStyle(el).whiteSpace === 'nowrap'));
+      if (width === 800) await bridge.selftestShot('12-responsive-reader');
+      if (width === 640) await bridge.selftestShot('12-responsive-reader-640');
+
+      document.querySelector('#btnSettings').click();
+      await sleep(100);
+      const modalRect = layoutRect(document.querySelector('#settingsModal .modal-card'));
+      check(`设置弹窗完整落在视口内 ${width}×${height}`, modalRect && modalRect.left >= 0 && modalRect.top >= 0 && modalRect.right <= width && modalRect.bottom <= height,
+        modalRect && `${modalRect.left.toFixed(0)},${modalRect.top.toFixed(0)}..${modalRect.right.toFixed(0)},${modalRect.bottom.toFixed(0)}`);
+      document.querySelector('#settingsClose').click();
+      showView('library');
+    };
+    const setLibSidebarCollapsedForTest = (collapsed) => {
+      document.querySelector('#libSidebar').classList.toggle('collapsed', collapsed);
+    };
+    for (const [width, height] of [[960, 620], [800, 600], [640, 480]]) {
+      await checkViewport(width, height);
+    }
+    await bridge.selftestViewport(1440, 920);
 
     // ---------- 12. 数据持久化 ----------
     await refreshData();

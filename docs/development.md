@@ -27,6 +27,9 @@ export ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 | `npm start` | 启动桌面应用，使用真实用户数据目录 |
 | `npm run dev` | 浏览器预览：`http://127.0.0.1:7100/`，首次打开自动载入示例论文，数据存于浏览器 |
 | `npm test` | 快速回归：不启动 Electron 的全部测试 |
+| `npm run agentdoctest` | 校验跨 Agent 引导、Skill 与打包分发内容 |
+| `npm run notest` | 全局笔记迁移、关联、修订冲突、内链、补全与本地联想 |
+| `npm run pdfexporttest` | 校验渲染 PDF 的文件结构、页面尺寸与无效输入 |
 | `npm run test:e2e` | 完整回归：`selftest` + `apitest` + `mcptest`，会启动 Electron |
 | `npm run pack` | 生成免安装目录，用于本地检查打包结果 |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | 构建发行物到 `release/` |
@@ -63,7 +66,8 @@ renderer/    界面（ES Module，无构建步骤）
 shared/      主进程与渲染进程共用的 ES Module
 mcp/         MCP stdio Server（零依赖单文件，随应用分发）
 extension/   浏览器插件 PaperWeave Connector（随应用分发）
-agents/      AGENTS.md：Agent 接口契约（随应用分发）
+agents/      AGENTS.md 接口契约与 BOOTSTRAP.md 跨宿主安装引导（随应用分发）
+.agents/skills/paperweave/  开放标准 Agent Skill（随应用分发）
 vendor/      pdf.js 与 three.js 发行文件
 assets/      图标与自测样例 PDF
 tools/       开发服务器、测试运行器、打包脚本

@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 
-const SERVER_INFO = { name: 'paperweave', version: '1.1.0' };
+const SERVER_INFO = { name: 'paperweave', version: '1.2.0' };
 const SERVER_INSTRUCTIONS = '你是用户的科研助理。先确认研究问题与当前论文库，再用论文详情、逐页正文、原文检索、批注和引用图谱取证；区分论文原文、作者主张与自己的推断，结论标注论文 id 和页码。总结需包含方法、证据、局限与后续问题；寻找关联时说明引用方向（from 引用 to）及依据。根据用户主题和已有批注推荐值得高亮的原文，调用 find_text 取得页码与 quads 后才可 add_annotation；不要凭空编造坐标。写入笔记、批注或下载文献前遵循用户意图，保留已有内容。PDF 可能是扫描件，提取不到文字时如实说明。';
 const PROTOCOL_VERSIONS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 
@@ -175,6 +175,86 @@ const TOOLS = [
       },
       required: ['id'],
       additionalProperties: false,
+    },
+  },
+  {
+    name: 'paperweave_list_notes',
+    description: '列出全局笔记，可按 query、paperId 筛选；默认排除最近删除。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' }, paperId: { type: 'string' },
+        includeDeleted: { type: 'boolean' }, deletedOnly: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'paperweave_get_note',
+    description: '按 id 获取一篇全局笔记的标题、Markdown 正文、关联论文、标签与修订号。',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' }, includeDeleted: { type: 'boolean' } },
+      required: ['id'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'paperweave_create_note',
+    description: '创建独立 Markdown 笔记，可同时关联多篇论文；不会自动成为主笔记。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' }, content: { type: 'string' },
+        paperIds: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'paperweave_update_note',
+    description: '更新独立笔记标题、正文或标签。revision 用于乐观并发控制，冲突时返回 409，不会覆盖其他入口的新内容。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } }, revision: { type: 'number' },
+      },
+      required: ['id'], additionalProperties: false,
+    },
+  },
+  {
+    name: 'paperweave_delete_note',
+    description: '默认把笔记移入最近删除，可恢复；permanent=true 时彻底删除。不会删除论文或批注。',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' }, permanent: { type: 'boolean' } },
+      required: ['id'], additionalProperties: false,
+    },
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: 'paperweave_restore_note',
+    description: '恢复最近删除中的笔记及其仍可用的论文关联。',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' } },
+      required: ['id'], additionalProperties: false,
+    },
+  },
+  {
+    name: 'paperweave_link_note',
+    description: '把已有笔记关联到论文；primary=true 时同时设为该论文主笔记，原主笔记保留为普通关联笔记。',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' }, paperId: { type: 'string' }, primary: { type: 'boolean' } },
+      required: ['id', 'paperId'], additionalProperties: false,
+    },
+  },
+  {
+    name: 'paperweave_unlink_note',
+    description: '解除笔记与论文的关联，保留笔记正文；解除主笔记时旧 Paper.notes 变为空。',
+    inputSchema: {
+      type: 'object', properties: { id: { type: 'string' }, paperId: { type: 'string' } },
+      required: ['id', 'paperId'], additionalProperties: false,
     },
   },
   {
@@ -525,6 +605,29 @@ async function runTool(name, args) {
       const { id, ...patch } = a;
       return callApi('PATCH', '/api/papers/' + encodeURIComponent(id), patch);
     }
+    case 'paperweave_list_notes': {
+      const params = new URLSearchParams();
+      for (const key of ['query', 'paperId']) if (a[key]) params.set(key, a[key]);
+      if (a.includeDeleted) params.set('includeDeleted', '1');
+      if (a.deletedOnly) params.set('deletedOnly', '1');
+      return callApi('GET', '/api/notes' + (params.size ? '?' + params : ''));
+    }
+    case 'paperweave_get_note':
+      return callApi('GET', '/api/notes/' + encodeURIComponent(a.id) + (a.includeDeleted ? '?includeDeleted=1' : ''));
+    case 'paperweave_create_note':
+      return callApi('POST', '/api/notes', { title: a.title, content: a.content, paperIds: a.paperIds, tags: a.tags });
+    case 'paperweave_update_note': {
+      const { id, ...patch } = a;
+      return callApi('PATCH', '/api/notes/' + encodeURIComponent(id), patch);
+    }
+    case 'paperweave_delete_note':
+      return callApi('DELETE', '/api/notes/' + encodeURIComponent(a.id) + (a.permanent ? '?permanent=1' : ''));
+    case 'paperweave_restore_note':
+      return callApi('POST', '/api/notes/' + encodeURIComponent(a.id) + '/restore');
+    case 'paperweave_link_note':
+      return callApi('PUT', '/api/notes/' + encodeURIComponent(a.id) + '/papers/' + encodeURIComponent(a.paperId) + (a.primary ? '?primary=1' : ''));
+    case 'paperweave_unlink_note':
+      return callApi('DELETE', '/api/notes/' + encodeURIComponent(a.id) + '/papers/' + encodeURIComponent(a.paperId));
     case 'paperweave_delete_paper':
       return callApi('DELETE', '/api/papers/' + encodeURIComponent(a.id) + '?deleteFile=' + (a.deleteFile === false ? '0' : '1'));
     case 'paperweave_import_path':
@@ -621,6 +724,10 @@ const RESOURCE_LIST = [
     mimeType: 'application/json',
   },
   {
+    uri: 'paperweave://notes', name: '全局笔记列表',
+    description: '独立笔记与论文主笔记，含关联论文、标签和修订号', mimeType: 'application/json',
+  },
+  {
     uri: 'paperweave://graph',
     name: '引用图谱快照',
     description: '引用网络 JSON：nodes（论文）+ edges（from 引用 to）',
@@ -650,6 +757,10 @@ const RESOURCE_TEMPLATE_LIST = [
     mimeType: 'text/markdown',
   },
   {
+    uriTemplate: 'paperweave://notes/{id}',
+    name: '独立笔记正文', description: '按稳定笔记 id 读取 Markdown 正文', mimeType: 'text/markdown',
+  },
+  {
     uriTemplate: 'paperweave://papers/{id}/annotations',
     name: '论文批注',
     description: '单篇论文的高亮与便利贴 JSON',
@@ -665,6 +776,17 @@ async function readResource(uri) {
     const data = await callApi('GET', uri.endsWith('papers') ? '/api/papers/all' : '/api/links/all');
     if (data.__error) return data;
     return { mimeType: 'application/json', text: JSON.stringify(data, null, 2) };
+  }
+  if (uri === 'paperweave://notes') {
+    const data = await callApi('GET', '/api/notes');
+    if (data.__error) return data;
+    return { mimeType: 'application/json', text: JSON.stringify(data, null, 2) };
+  }
+  const noteMatch = uri.match(/^paperweave:\/\/notes\/([^/]+)$/);
+  if (noteMatch) {
+    const data = await callApi('GET', '/api/notes/' + encodeURIComponent(noteMatch[1]));
+    if (data.__error) return data;
+    return { mimeType: 'text/markdown', text: data.content || '（暂无笔记）' };
   }
   const pageMatch = uri.match(/^paperweave:\/\/papers\/([^/]+)\/pages\/(\d+)$/);
   if (pageMatch) {
@@ -759,7 +881,7 @@ function getPrompt(name, args) {
 2. 对相关论文用 paperweave_get_paper 读取摘要与笔记，再用 paperweave_read_pages 阅读关键正文页；必要时用 paperweave_find_text 定位主张。
 3. 用 paperweave_get_graph 分析引用方向、共同参考文献、研究路线与可能的矛盾。
 4. 产出综述：主题脉络、论文贡献对比、证据强弱、研究空白；每条重要结论附论文 id 与页码，推断须明确标出。
-5. 只有用户希望保存时，才用 paperweave_update_paper 追加 Markdown 笔记。`);
+5. 只有用户希望保存时，才用 paperweave_create_note 创建独立综述，并以 paperIds 关联证据论文；单篇精读报告才用 paperweave_update_paper 追加主笔记。`);
   }
   if (name === 'paperweave_import_and_link') {
     return wrap(`请使用 paperweave 的 MCP 工具导入论文「${a.source || ''}」并接入引用网络。步骤：

@@ -6,7 +6,9 @@ import { GraphView, graphThemePalette } from './graph.js';
 import { computeSimEdges, topSimilar, aggregateExternal } from './similarity.js';
 import { collectLineageIds } from './graph-layout.js';
 import { renderMarkdown, inlineMd } from './markdown.js';
+import { renderAnnotatedPdf } from './pdf-export.js';
 import { t, tf, applyI18n, getLang, setLangStorage } from './i18n.js';
+import { NotesWorkspace } from './notes.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -25,7 +27,7 @@ function loadGraphFilters() {
 const state = {
   papers: [],
   links: [],
-  view: 'library',          // library | reader | graph
+  view: 'library',          // library | reader | graph | notes
   readerPaperId: null,
   graphSelectedId: null,
   graphLineageId: null,
@@ -47,6 +49,16 @@ const state = {
 let viewer = null;
 let graph = null;
 let citationPopup = null;
+
+const notesWorkspace = new NotesWorkspace({
+  bridge,
+  t, tf, toast,
+  draftScope: isWeb ? 'web' : 'desktop',
+  getLibraries: () => state.libraries,
+  onShowNotes: () => { showView('notes'); },
+  onShowReaderNotes: () => switchTab('notes'),
+  onOpenPaper: (id, options) => openReader(id, { ...options, from: 'notes' }),
+});
 
 /* ---------------- 工具 ---------------- */
 function toast(msg, isErr = false, ms = 2600) {
@@ -272,12 +284,14 @@ function renderLibraryBanner() {
   if (!banner) return;
   const lib = currentLibrary();
   if (!lib) { banner.classList.add('hidden'); return; }
+  const nameEl = $('#libBannerName');
+  const descEl = $('#libBannerDesc');
+  if (!nameEl || !descEl) return;
   banner.classList.remove('hidden');
   const global = state.libraryScope === 'all';
   banner.classList.toggle('global', global);
   $('#libBannerIcon').textContent = global ? '🗃' : libIcon(lib);
-  $('#libBannerName').textContent = global ? t('全部已下载') : lib.name;
-  const descEl = $('#libBannerDesc');
+  nameEl.textContent = global ? t('全部已下载') : lib.name;
   descEl.textContent = global ? t('跨所有论文库汇总，包含尚未加入任何论文库的已下载论文。') : (lib.desc || t('点击添加简介…'));
   descEl.classList.toggle('empty', !global && !lib.desc);
   const star = $('#libBannerStar');
@@ -293,7 +307,7 @@ function startBannerEdit(kind) {
   const lib = currentLibrary();
   if (!lib || state.libraryScope === 'all') return;
   const target = kind === 'name' ? $('#libBannerName') : $('#libBannerDesc');
-  if (target.dataset.editing) return;
+  if (!target || target.dataset.editing) return;
   target.dataset.editing = '1';
   const input = document.createElement(kind === 'name' ? 'input' : 'textarea');
   input.className = 'lb-edit lb-edit-' + kind;
@@ -490,6 +504,7 @@ function applyLanguage(lang) {
   // 重绘动态区域
   renderLibrary();
   renderLibCards();
+  if (notesWorkspace.ready) notesWorkspace.renderAll();
   if (state.view === 'reader' && state.readerPaperId) {
     renderRefLists();
     renderAnnotList();
@@ -511,7 +526,7 @@ function openGraph(from, paperId) {
 }
 
 function closeGraph() {
-  if (state.graphFrom === 'reader' && state.readerPaperId && paperById(state.readerPaperId)) {
+  if (state.graphFrom === 'reader' && state.readerPaperId) {
     showView('reader');
   } else {
     state.graphFrom = 'library';
@@ -522,11 +537,13 @@ function closeGraph() {
 
 function syncGraphModeButtons() {
   $('#graphView').classList.toggle('timeline-active', state.graphViewMode === 'timeline');
-  const legendTip = $('#graphLegend .legend-tip');
-  legendTip.dataset.i18n = state.graphViewMode === 'timeline'
-    ? '拖动平移 · 滚轮缩放 · Shift 横向 · Ctrl 纵向 · 单击选中 · Shift+点击多选 · 双击打开 · Esc 返回'
-    : '拖动旋转 · 滚轮缩放 · 单击选中 · Shift+点击多选 · 双击打开 · Esc 返回';
-  legendTip.textContent = t(legendTip.dataset.i18n);
+  const legendKeys = state.graphViewMode === 'timeline'
+    ? ['拖动平移 · 滚轮缩放 · Shift 横向 · Ctrl 纵向', '单击选中 · Shift+点击多选', '双击打开 · Esc 返回']
+    : ['拖动旋转 · 滚轮缩放', '单击选中 · Shift+点击多选', '双击打开 · Esc 返回'];
+  $$('#graphLegend .legend-tip > span').forEach((line, index) => {
+    line.dataset.i18n = legendKeys[index];
+    line.textContent = t(legendKeys[index]);
+  });
   const hopTip = $('#graphHopCtl .hop-tip');
   hopTip.dataset.i18n = state.graphViewMode === 'timeline'
     ? 'Shift+点击可多选，高亮它们之间的全部路径'
@@ -565,12 +582,17 @@ function syncTimelineControls() {
 }
 
 function showView(name) {
+  if (state.view !== name && notesWorkspace.ready) notesWorkspace.flush().catch(() => {});
   state.view = name;
   if (name !== 'reader') $('#highlightMenu').classList.add('hidden');
   $('#libraryView').classList.toggle('hidden', name !== 'library');
   $('#graphView').classList.toggle('hidden', name !== 'graph');
   $('#readerView').classList.toggle('hidden', name !== 'reader');
+  $('#notesView').classList.toggle('hidden', name !== 'notes');
+  $('#btnNotes').classList.toggle('active', name === 'notes');
   $('#searchWrap').style.visibility = name === 'reader' ? 'hidden' : 'visible';
+  $('#searchInput').value = name === 'notes' ? notesWorkspace.query : state.search;
+  if (name === 'notes') notesWorkspace.show().catch(error => toast(error.message, true));
   if (name === 'reader' && state.readerPaperId) refsProgressUI.restore(state.readerPaperId);
   if (name === 'graph') {
     $('#btnGraphBack').textContent = state.graphFrom === 'reader' ? '← 继续阅读' : '← 返回论文库';
@@ -899,8 +921,52 @@ function openImportModal() {
   setTimeout(() => $('#importDrop').focus(), 50);
 }
 
+let exportMenuTimer = null;
+
+function showExportMenu() {
+  clearTimeout(exportMenuTimer);
+  const menu = $('#exportMenu');
+  menu.classList.remove('hidden');
+  const rect = $('#btnExportShare').getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, rect.right + 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(window.innerHeight - menu.offsetHeight - 8, rect.bottom - menu.offsetHeight)) + 'px';
+  $('#btnExportShare').setAttribute('aria-expanded', 'true');
+}
+
+function hideExportMenu() {
+  clearTimeout(exportMenuTimer);
+  $('#exportMenu').classList.add('hidden');
+  $('#btnExportShare').setAttribute('aria-expanded', 'false');
+}
+
+function scheduleHideExportMenu() {
+  clearTimeout(exportMenuTimer);
+  exportMenuTimer = setTimeout(hideExportMenu, 120);
+}
+
+async function exportCurrentRenderedPdf() {
+  if (!state.readerPaperId || !viewer) return;
+  hideExportMenu();
+  const buttons = [$('#btnExportShare'), $('#btnExportRenderedPdf'), $('#btnExportPackage')];
+  if (buttons.some(button => button.disabled)) return;
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    if (!$('#notePopup').classList.contains('hidden')) viewer.closeNotePopup(true);
+    const rendered = await renderAnnotatedPdf(viewer.doc, state.annots, {
+      labels: { highlight: t('高亮'), sticky: t('便利贴'), continued: t('续') },
+      onProgress: ({ current, total }) => toast(tf('正在渲染 PDF（{current}/{total} 页）…', { current, total }), false, 60000),
+    });
+    const result = await bridge.exportRenderedPdf(state.readerPaperId, rendered.bytes);
+    if (!result || result.canceled) { $('#toast').classList.add('hidden'); return; }
+    if (!result.ok) { toast(t('PDF 渲染导出失败：') + (result.error || ''), true); return; }
+    toast(tf('已导出渲染 PDF（{n} 页）', { n: rendered.pageCount }));
+  } catch (e) { toast(t('PDF 渲染导出失败：') + e.message, true); }
+  finally { buttons.forEach(button => { button.disabled = false; }); }
+}
+
 async function exportCurrentPackage() {
   if (!state.readerPaperId || !viewer) return;
+  hideExportMenu();
   const button = $('#btnExportPackage');
   button.disabled = true;
   try {
@@ -1115,13 +1181,15 @@ async function runImport() {
 }
 
 /* ---------------- 阅读器 ---------------- */
-async function openReader(paperId) {
+async function openReader(paperId, options = {}) {
   const paper = await bridge.getPaper(paperId);
   if (!paper) { toast(t('论文不存在'), true); return; }
   if (citationPopup) citationPopup.hide();
   $('#highlightMenu').classList.add('hidden');
   state.readerPaperId = paperId;
+  state.readerReturn = options.from === 'notes' ? { view: 'notes', noteId: options.noteId || null } : { view: 'library' };
   showView('reader');
+  $('#btnBackLib').textContent = options.from === 'notes' ? t('← 返回笔记') : t('← 论文库');
   $('#readerTitle').innerHTML = inlineMd(paper.title);
   $('#readerTitle').title = paper.title;
 
@@ -1179,7 +1247,7 @@ async function openReader(paperId) {
   updateZoomLabel();
   fillMetaForm(paper);
   renderAnnotList();
-  loadNotes(paper);
+  await notesWorkspace.enterReader(paperId);
   renderRefLists();
   renderOutline();
   renderUnresolvedRefs(null);
@@ -1190,9 +1258,12 @@ async function openReader(paperId) {
   $('#btnEyeCare').classList.toggle('on', eye);
   // 面板收起偏好
   applyPanelCollapsed(localStorage.getItem('pg-panel-collapsed') === '1', true);
-  switchTab('info');
-  // 恢复上次阅读位置
-  if (paper.lastPage && paper.lastPage > 1 && paper.lastPage <= viewer.doc.numPages) {
+  switchTab('info', true);
+  // 笔记页码链接优先，其次恢复上次阅读位置
+  const targetPage = Number(options.page) || null;
+  if (targetPage && targetPage > 0 && targetPage <= viewer.doc.numPages) {
+    await viewer.jumpToPage(targetPage, 'auto');
+  } else if (paper.lastPage && paper.lastPage > 1 && paper.lastPage <= viewer.doc.numPages) {
     await viewer.jumpToPage(paper.lastPage, 'auto');
     toast(tf('已恢复到上次阅读位置（第 {n} 页）', { n: paper.lastPage }), false, 1800);
   }
@@ -1200,9 +1271,10 @@ async function openReader(paperId) {
 
 /* ---- 右侧面板收起 ---- */
 function applyPanelCollapsed(collapsed, silent) {
-  $('#readerPanel').classList.toggle('hidden', collapsed);
+  $('#readerPanel').classList.toggle('collapsed', collapsed);
   $('#btnTogglePanel').textContent = collapsed ? '⇤' : '⇥';
   $('#btnTogglePanel').title = collapsed ? t('展开右侧面板') : t('收起右侧面板');
+  $('#btnTogglePanel').setAttribute('aria-expanded', String(!collapsed));
   localStorage.setItem('pg-panel-collapsed', collapsed ? '1' : '0');
   // 面板宽度变化后，若当前是适应宽度（缩放比≈1），重新适配
   if (viewer && viewer.doc && Math.abs(viewer.zoomRatio() - 1) < 0.02) {
@@ -1338,18 +1410,19 @@ async function removePaperForScope(id) {
 
 async function deletePaper(p) {
   if (!p) return false;
-  if (!confirm(tf('确定删除《{t}》吗？\n（PDF 文件、批注、笔记和引用关联都会删除）', { t: p.title }))) return false;
+  if (!confirm(tf('确定删除《{t}》吗？\n（PDF、批注和引用关联会删除；独立共享笔记仅解除关联，孤立主笔记移入最近删除）', { t: p.title }))) return false;
   await removePaperForScope(p.id);
   return true;
 }
 
 async function deleteCurrentPaper() {
-  const p = paperById(state.readerPaperId);
+  const p = paperById(state.readerPaperId) || await bridge.getPaper(state.readerPaperId);
   if (!(await deletePaper(p))) return;
   viewer && viewer.destroy();
   state.readerPaperId = null;
   await refreshData();
   await updateAnnotCounts();
+  if (notesWorkspace.ready) await notesWorkspace.refresh();
   showView('library');
   renderLibrary();
   toast(t('已删除'));
@@ -1436,37 +1509,6 @@ function renderAnnotList() {
     });
     list.appendChild(item);
   }
-}
-
-/* ---- 笔记 ---- */
-let notesMode = 'edit';
-let notesSaveTimer = null;
-
-function loadNotes(p) {
-  $('#notesEditor').value = p.notes || '';
-  renderNotesPreview();
-  setNotesMode('edit');
-}
-
-function setNotesMode(m) {
-  notesMode = m;
-  $('#notesEditor').classList.toggle('hidden', m !== 'edit');
-  $('#notesPreview').classList.toggle('hidden', m !== 'preview');
-  $('#btnNotesEdit').classList.toggle('btn-primary', m === 'edit');
-  $('#btnNotesPreview').classList.toggle('btn-primary', m === 'preview');
-  if (m === 'preview') renderNotesPreview();
-}
-
-function renderNotesPreview() {
-  $('#notesPreview').innerHTML = renderMarkdown($('#notesEditor').value) || `<span style="color:var(--text-dim)">${t('暂无笔记')}</span>`;
-}
-
-function onNotesInput() {
-  clearTimeout(notesSaveTimer);
-  notesSaveTimer = setTimeout(async () => {
-    await bridge.updatePaper(state.readerPaperId, { notes: $('#notesEditor').value });
-    toast(t('笔记已自动保存'), false, 1200);
-  }, 800);
 }
 
 /* ---- 引用面板 ---- */
@@ -2164,6 +2206,8 @@ function showGraphSide(id, selectedIds) {
 /* ---------------- 事件绑定 ---------------- */
 function bindEvents() {
   $('#brandHome').addEventListener('click', () => { showView('library'); renderLibrary(); });
+  $('#btnNotes').addEventListener('click', () => showView('notes'));
+  $('#btnNotesBack').addEventListener('click', () => { showView('library'); renderLibrary(); });
   // 论文库面板：收起/展开 + 新建 + 删除确认弹窗
   $('#btnLibToggle').addEventListener('click', () => setLibSidebarCollapsed(false));
   $('#btnLibCollapse').addEventListener('click', () => setLibSidebarCollapsed(true));
@@ -2298,6 +2342,7 @@ function bindEvents() {
     localStorage.setItem('pg-graph-hop', String(v));
   });
   $('#searchInput').addEventListener('input', (e) => {
+    if (state.view === 'notes') { notesWorkspace.search(e.target.value); return; }
     state.search = e.target.value;
     if (state.view === 'library') renderLibrary();
     if (state.view === 'graph' && graph) graph.setSearchQuery(state.search);
@@ -2333,12 +2378,40 @@ function bindEvents() {
   $('#btnManualLink').addEventListener('click', openLinkModal);
 
   // 阅读器
-  $('#btnBackLib').addEventListener('click', () => { showView('library'); renderLibrary(); });
+  $('#btnBackLib').addEventListener('click', async () => {
+    hideExportMenu();
+    if (state.readerReturn?.view === 'notes') {
+      await notesWorkspace.show(state.readerReturn.noteId);
+      showView('notes');
+    } else { showView('library'); renderLibrary(); }
+  });
+  const exportShare = $('#exportShare');
+  const exportMenu = $('#exportMenu');
+  exportShare.addEventListener('pointerenter', showExportMenu);
+  exportShare.addEventListener('pointerleave', scheduleHideExportMenu);
+  exportMenu.addEventListener('pointerenter', () => clearTimeout(exportMenuTimer));
+  exportMenu.addEventListener('pointerleave', scheduleHideExportMenu);
+  exportShare.addEventListener('focusin', showExportMenu);
+  exportMenu.addEventListener('focusin', showExportMenu);
+  const onExportFocusOut = (e) => {
+    if (!e.relatedTarget || (!exportShare.contains(e.relatedTarget) && !exportMenu.contains(e.relatedTarget))) scheduleHideExportMenu();
+  };
+  exportShare.addEventListener('focusout', onExportFocusOut);
+  exportMenu.addEventListener('focusout', onExportFocusOut);
+  $('#btnExportShare').addEventListener('click', () => {
+    if (exportMenu.classList.contains('hidden')) showExportMenu();
+    else hideExportMenu();
+  });
+  $('#btnExportRenderedPdf').addEventListener('click', exportCurrentRenderedPdf);
   $('#btnExportPackage').addEventListener('click', exportCurrentPackage);
+  document.addEventListener('mousedown', (e) => {
+    if (!exportShare.contains(e.target) && !exportMenu.contains(e.target)) hideExportMenu();
+  });
+  window.addEventListener('resize', hideExportMenu);
   $('#zoomIn').addEventListener('click', async () => { await viewer.zoom(1.2); updateZoomLabel(); });
   $('#zoomOut').addEventListener('click', async () => { await viewer.zoom(1 / 1.2); updateZoomLabel(); });
   $('#btnFitWidth').addEventListener('click', async () => { await viewer.fitWidth(); updateZoomLabel(); toast(t('已适应页面宽度'), false, 1200); });
-  $('#btnTogglePanel').addEventListener('click', () => applyPanelCollapsed($('#readerPanel').classList.contains('hidden') === false));
+  $('#btnTogglePanel').addEventListener('click', () => applyPanelCollapsed(!$('#readerPanel').classList.contains('collapsed')));
   $('#btnTheme').addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   });
@@ -2440,6 +2513,14 @@ function bindEvents() {
     viewer.createHighlightFromSelection(viewer.hlColor, true);
     renderAnnotList();
   });
+  $('#selToNote').addEventListener('click', async () => {
+    const selection = viewer._boundPopup;
+    if (!selection || !selection.text) return;
+    $('#selPopup').classList.add('hidden');
+    window.getSelection()?.removeAllRanges();
+    await notesWorkspace.addExcerpt(state.readerPaperId, selection.text, selection.pageNum);
+    toast(t('已摘录到笔记，正在自动保存'));
+  });
   $('#selSearch').addEventListener('click', async () => {
     const text = String(viewer._boundPopup?.text || window.getSelection()?.toString() || '').trim().replace(/\s+/g, ' ');
     if (!text) return;
@@ -2487,18 +2568,20 @@ function bindEvents() {
   $('#notePopupCancel').addEventListener('click', () => viewer.closeNotePopup(false));
   $('#notePopupDelete').addEventListener('click', () => { viewer.deleteNoteEditing(); renderAnnotList(); });
 
-  // 面板页签
-  $$('.tabs .tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+  // 点击当前分类收起，点击其他分类或收起后的分类展开并切换
+  $$('.tabs .tab').forEach(button => button.addEventListener('click', () => {
+    if (button.classList.contains('active') && !$('#readerPanel').classList.contains('collapsed')) {
+      applyPanelCollapsed(true);
+    } else {
+      applyPanelCollapsed(false, true);
+      switchTab(button.dataset.tab);
+    }
+  }));
 
   // 信息
   $('#btnSaveMeta').addEventListener('click', saveMeta);
   $('#btnDeletePaper').addEventListener('click', deleteCurrentPaper);
   $('#btnOpenFolder').addEventListener('click', () => bridge.openPaperFolder(state.readerPaperId));
-
-  // 笔记
-  $('#btnNotesEdit').addEventListener('click', () => setNotesMode('edit'));
-  $('#btnNotesPreview').addEventListener('click', () => setNotesMode('preview'));
-  $('#notesEditor').addEventListener('input', onNotesInput);
 
   // 引用
   for (const key of ['refOut', 'refIn']) {
@@ -2575,6 +2658,7 @@ function bindEvents() {
       $('#conflictModal').classList.add('hidden');
       $('#notePopup').classList.add('hidden');
       $('#selPopup').classList.add('hidden');
+      hideExportMenu();
       setOutlineOpen(false);
       if (state.view === 'graph') { closeGraph(); return; }
       if (viewer && viewer.stickyMode) { viewer.setStickyMode(false); $('#btnStickyMode').classList.remove('on'); }
@@ -2614,7 +2698,8 @@ function bindEvents() {
   });
 }
 
-function switchTab(name) {
+function switchTab(name, preserveCollapsed = false) {
+  if (!preserveCollapsed && $('#readerPanel').classList.contains('collapsed')) applyPanelCollapsed(false, true);
   $$('.tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   $$('.tab-page').forEach(p => p.classList.add('hidden'));
   $('#tab-' + name).classList.remove('hidden');
@@ -2643,10 +2728,11 @@ async function init() {
         await loadLibraries();
         await refreshData();
         await updateAnnotCounts();
+        if (notesWorkspace.ready) await notesWorkspace.refresh();
         if (state.view === 'library') renderLibrary();
         else if (state.view === 'graph' && graph) applyGraphFilter();
         else if (state.view === 'reader' && state.readerPaperId) {
-          const p = paperById(state.readerPaperId);
+          const p = paperById(state.readerPaperId) || await bridge.getPaper(state.readerPaperId);
           if (p) { fillMetaForm(p); renderRefLists(); }
           state.annots = await bridge.listAnnotations(state.readerPaperId);
           if (viewer) { viewer.annotations = state.annots; viewer._renderAnnotations(); }
@@ -2664,11 +2750,11 @@ async function init() {
   // 自测钩子
   if (new URLSearchParams(location.search).has('selftest')) {
     const { runSelftest } = await import('./selftest.js');
-    runSelftest({ bridge, state, openReader, showView, refreshData, renderLibrary, refsOf, citesOf, toast });
+    runSelftest({ bridge, state, openReader, showView, refreshData, renderLibrary, refsOf, citesOf, toast, notesWorkspace });
   }
 }
 
 window.addEventListener('DOMContentLoaded', init);
 
 // 暴露给自测
-window.__pg = { state, get viewer() { return viewer; }, get graph() { return graph; }, get citationPopup() { return citationPopup; }, refsProgressUI, receiveRefsProgress, handleImportProgress, resolveConflicts, bibtexOf, sim: { computeSimEdges, topSimilar, aggregateExternal } };
+window.__pg = { state, notesWorkspace, get viewer() { return viewer; }, get graph() { return graph; }, get citationPopup() { return citationPopup; }, refsProgressUI, receiveRefsProgress, handleImportProgress, resolveConflicts, bibtexOf, sim: { computeSimEdges, topSimilar, aggregateExternal } };

@@ -55,7 +55,7 @@ function startAgentApi({ store, service, token, appVersion, onChanged, refsProgr
 
     // 公共探活
     if (u.pathname === '/api/ping') {
-      return json(res, 200, { ok: true, name: 'PaperWeave', version: appVersion, api: 10 });
+      return json(res, 200, { ok: true, name: 'PaperWeave', version: appVersion, api: 11 });
     }
 
     // 浏览器插件配对：仅扩展来源可发起，必须由桌面端明确批准。
@@ -141,6 +141,60 @@ function startAgentApi({ store, service, token, appVersion, onChanged, refsProgr
         const ok = store.deleteLibrary(parts[2]);
         onChanged();
         return json(res, ok ? 200 : 400, ok ? { ok: true } : { ok: false, error: '论文库不存在或至少需保留一个' });
+      }
+
+      // ---------- 全局笔记 ----------
+      if (u.pathname === '/api/notes' && m === 'GET') {
+        return json(res, 200, { ok: true, data: store.listNotes({
+          query: u.searchParams.get('query') || '',
+          paperId: u.searchParams.get('paperId') || '',
+          includeDeleted: u.searchParams.get('includeDeleted') === '1',
+          deletedOnly: u.searchParams.get('deletedOnly') === '1',
+        }) });
+      }
+      if (u.pathname === '/api/notes' && m === 'POST') {
+        const body = JSON.parse((await readBody(req)).toString('utf-8') || '{}');
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { ok: false, error: '需要笔记对象' });
+        const note = store.createNote(body);
+        onChanged();
+        return json(res, 200, { ok: true, data: note });
+      }
+      if (parts[0] === 'api' && parts[1] === 'notes' && parts[2]) {
+        const id = parts[2];
+        const note = store.getNote(id);
+        if (!note) return json(res, 404, { ok: false, error: '笔记不存在' });
+        if (parts.length === 3 && m === 'GET') {
+          if (note.deletedAt && u.searchParams.get('includeDeleted') !== '1') return json(res, 404, { ok: false, error: '笔记不存在或已删除' });
+          return json(res, 200, { ok: true, data: note });
+        }
+        if (parts.length === 3 && m === 'PATCH') {
+          const body = JSON.parse((await readBody(req)).toString('utf-8') || '{}');
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { ok: false, error: '需要笔记更新对象' });
+          if ('revision' in body && (!Number.isInteger(body.revision) || body.revision < 1)) return json(res, 400, { ok: false, error: 'revision 须为正整数' });
+          const updated = store.updateNote(id, body);
+          if (!updated) return json(res, 404, { ok: false, error: '笔记不存在或已删除' });
+          onChanged();
+          return json(res, 200, { ok: true, data: updated });
+        }
+        if (parts.length === 3 && m === 'DELETE') {
+          const deleted = store.deleteNote(id, u.searchParams.get('permanent') === '1');
+          onChanged();
+          return json(res, deleted ? 200 : 404, { ok: deleted, data: { deleted, permanent: u.searchParams.get('permanent') === '1' } });
+        }
+        if (parts[3] === 'restore' && parts.length === 4 && m === 'POST') {
+          const restored = store.restoreNote(id);
+          if (!restored) return json(res, 400, { ok: false, error: '笔记不在最近删除中' });
+          onChanged();
+          return json(res, 200, { ok: true, data: restored });
+        }
+        if (parts[3] === 'papers' && parts[4] && parts.length === 5 && (m === 'PUT' || m === 'DELETE')) {
+          if (!store.getPaper(parts[4])) return json(res, 404, { ok: false, error: '论文不存在' });
+          const primary = m === 'PUT' && u.searchParams.get('primary') === '1';
+          const updated = m === 'PUT' ? store.linkNote(id, parts[4], primary) : store.unlinkNote(id, parts[4]);
+          if (!updated) return json(res, 404, { ok: false, error: '笔记不存在或已删除' });
+          onChanged();
+          return json(res, 200, { ok: true, data: updated });
+        }
       }
 
       // ---------- 论文 ----------
@@ -403,7 +457,7 @@ function startAgentApi({ store, service, token, appVersion, onChanged, refsProgr
 
       return json(res, 404, { ok: false, error: '未知接口：' + m + ' ' + u.pathname });
     } catch (e) {
-      return json(res, 500, { ok: false, error: e.message });
+      return json(res, e.statusCode || 500, { ok: false, error: e.message, ...(e.current ? { data: e.current } : {}) });
     }
   }
 

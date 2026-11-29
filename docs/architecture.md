@@ -55,7 +55,7 @@ flowchart LR
 | 文件 | 职责 |
 | --- | --- |
 | `main.js` | 入口。注册 `app://` 协议、IPC 通道、启动 Agent API、迁移与配置数据目录、自测钩子 |
-| `store.js` | `Store` 类：JSON 文件读写、多论文库、全局论文与关系统计、引用边、批注、字段迁移、存储目录复制 |
+| `store.js` | `Store` 类：JSON 文件读写、多论文库、全局论文与关系统计、引用边、批注、全局笔记与主笔记同步、字段迁移、存储目录复制 |
 | `service.js` | `createService(store, opts)`：导入与去重、冲突处理、引用抓取、引用下载与失败记录、导入后自动抓取队列 |
 | `importer.js` | 用 pdf.js（Node legacy 构建）提取标题、作者、DOI、摘要、参考文献段落；PDF 按内容哈希落盘 |
 | `pubyear.js` | 发表年份推断：arXiv 编号、首页出版标记、受参考文献约束的 PDF 创建日期；网页镜像为 `renderer/pubyear.js` |
@@ -71,14 +71,17 @@ flowchart LR
 | 文件 | 职责 |
 | --- | --- |
 | `index.html` | 全部静态 DOM、CSP、importmap（`three`、`pdfjs` 指向 `vendor/`） |
-| `app.js` | 界面控制器：全局 `state`、视图切换、论文库 / 阅读器 / 图谱三个视图的事件与渲染 |
+| `app.js` | 界面控制器：全局 `state`、视图切换、论文库 / 阅读器 / 图谱 / 笔记视图的事件与渲染 |
 | `bridge.js` | 桥接层：导出 `bridge` 与 `isWeb`；包含完整的网页版数据实现 |
+| `notes.js` | 全局笔记中心与阅读器关联笔记工作流，复用同一编辑实例 |
+| `note-editor.js` | Markdown 编辑、补全、即时预览、草稿、串行自动保存与修订冲突处理 |
 | `pdfviewer.js` | `PdfViewer`：pdf.js 渲染、懒加载、缩放、文本层选区、高亮与便利贴、正文引用命中 |
+| `pdf-export.js` | 将原页、高亮、便利贴与右侧批注栏合成为图像页面，调用共享 PDF 写入器导出 |
 | `citation-popup.js` | `CitationPopup`：正文引用悬浮卡片 |
 | `graph.js` | `GraphView`：three.js 场景、力导向布局、网络 / 时间线两种模式、选中与多选高亮 |
 | `graph-layout.js` | 纯函数：时间线年份布局 `computeTimelineLayout`、上下游谱系 `collectLineageIds` |
 | `similarity.js` | 纯函数：文献耦合 × 同被引相似度、库外发现聚合 |
-| `markdown.js` | 笔记 Markdown 渲染与标题行内 Markdown |
+| `markdown.js` | 笔记与批注 Markdown 渲染、稳定内链、页码链接和源行定位 |
 | `i18n.js` | 中英双语字典与 `t()` / `tf()` / `applyI18n()` |
 | `pdfmeta.js`、`refs-web.js`、`citation-index.js` | 主进程 `importer.js`、`refs.js`、`citation-index.js` 的网页版镜像（见第 8 节） |
 | `selftest.js` | 端到端自测用例，仅在 `?selftest=1` 时动态加载 |
@@ -87,10 +90,11 @@ flowchart LR
 
 | 目录 | 内容 |
 | --- | --- |
-| `shared/` | 主进程与渲染进程共用的 ES Module，目前只有自适应调度器 |
+| `shared/` | 主进程与渲染进程共用的 ES Module：自适应调度器、图像页面 PDF 写入器、笔记链接解析／补全／本地联想纯函数 |
 | `mcp/` | `paperweave-mcp.js`：零依赖单文件 MCP stdio Server，随应用分发 |
 | `extension/` | PaperWeave Connector（Manifest V3），随应用分发 |
-| `agents/` | `AGENTS.md`：Agent 接口契约，随应用分发 |
+| `agents/` | `AGENTS.md`：Agent 接口契约；`BOOTSTRAP.md`：跨宿主安装引导，均随应用分发 |
+| `.agents/skills/paperweave/` | 开放标准 `SKILL.md`：论文管理与科研工作流，随应用分发 |
 | `vendor/` | pdf.js 与 three.js 的发行文件，由 `node_modules` 原样复制 |
 | `tools/` | 开发服务器、测试运行器、打包脚本 |
 | `assets/` | 应用图标与自测用样例 PDF |
@@ -103,8 +107,9 @@ flowchart LR
 
 ```
 data.json            应用级：agentToken、agentPort、libraries[]（id / name / desc / icon / pinned）、currentLibraryId、libraryDir
-papers.json          全局论文注册表 { papers: [...] }
+papers.json          全局论文注册表 { papers: [...] }，含主笔记兼容镜像与 primaryNoteId
 annotations.json     全局批注 { annotations: { <paperId>: [...] } }
+notes.json           全局独立笔记与主笔记 { notes: [...] }，含 paperIds、revision 与 deletedAt
 libraries/<id>.json  单个论文库 { id, name, paperIds[], links[] }
 library/<hash>.pdf   默认 PDF 文件位置，可配置；文件名为内容 SHA-1 的前 16 位
 agent-api.json       当前运行实例的连接信息（端口、令牌、pid）
@@ -112,7 +117,8 @@ agent-api.json       当前运行实例的连接信息（端口、令牌、pid�
 
 ### 4.2 核心语义
 
-- **论文全局唯一**。论文本体、笔记、评星、未入库引用（`externalRefs`）存放在全局注册表，按 id 跨库复用。
+- **论文全局唯一**。论文本体、主笔记兼容镜像、评星、未入库引用（`externalRefs`）存放在全局注册表，按 id 跨库复用。
+- **笔记是全局文档**。`notes.json` 是正文唯一权威来源，`Paper.notes` 只镜像 `primaryNoteId` 对应的主笔记；旧论文接口仍读写该镜像。`paperIds` 表示多对多论文关联，不改变库成员或引用边。笔记内链保存稳定 id，反链从正文解析。关联与解除、主笔记切换和最近删除都由 Store 同步；共享笔记在论文删除后保留，孤立主笔记进入最近删除。
 - **论文库是视图**。论文库只记录包含哪些论文 id，以及库内的引用边。同一对论文在不同库里可以有不同的边。「全部已下载」直接读取全局注册表并合并各库关系，包含未加入任何库的论文；该视图中的删除调用 `purgePaper`，从所有库与全局记录中清除。
 - **引用边有方向**。`{ from, to }` 表示 from 引用了 to。全项目统一这一方向，包括图谱、API 与相似度计算。
 - **批注跟随论文**。批注全局保存，不区分论文库。高亮与便利贴使用相对页面宽高的归一化坐标，缩放后无需换算；高亮与搜索色块在文字下方通过混合模式形成背景，带文字批注的高亮在保留底色之外增加彩色下划线，均不改变文字颜色。批注内容支持 Markdown，存储时保留原始文本。
@@ -120,15 +126,16 @@ agent-api.json       当前运行实例的连接信息（端口、令牌、pid�
 - **删除是引用计数式的**。`removePaper` 只把论文移出当前库；不再属于任何库时才删除全局记录、批注和 PDF 文件。
 - **`refText` 不出进程**。参考文献段落原文只在主进程内使用，返回给渲染进程或 API 之前一律置为 `undefined`。
 
-`Paper`、`Annotation`、`Link` 的完整字段见 [`agents/AGENTS.md` 第 2 节](../agents/AGENTS.md)。
+`Paper`、`Note`、`Annotation`、`Link` 的完整字段见 [`agents/AGENTS.md` 第 2 节](../agents/AGENTS.md)。
 
 ### 4.3 落盘与迁移
 
-- 写入采用先写 `.tmp` 再 `rename` 的原子替换；读取时 JSON 损坏会把原文件备份为 `.broken-<时间戳>` 并回退到空数据。
+- 写入采用先写 `.tmp` 再 `rename` 的原子替换；Windows 短暂文件锁导致的 EPERM / EBUSY / EACCES 会进行有限退避重试。读取时 JSON 损坏会把原文件备份为 `.broken-<时间戳>` 并回退到空数据。
 - 每次修改会整体重写对应文件（例如任何论文更新都重写 `papers.json`）。实现简单且易于人工检查，代价是写入量随论文数线性增长。
 - 迁移在加载时就地完成：
   - 0.7.x 及更早的单文件结构（`data.json` 内含 `papers`）拆分为新结构，旧文件改名为 `.migrated-<时间戳>`。
-  - 缺失的 `rating`、`externalRefs` 字段在加载时补默认值。
+  - 缺失的 `rating`、`externalRefs`、`primaryNoteId` 字段在加载时补默认值。
+  - 旧 `Paper.notes` 以确定性 id 迁移为主笔记，重启幂等；启动时以 `notes.json` 为准对账兼容镜像，数据目录复制包含笔记文件。
   - 首次以 PaperWeave 名称启动时，把旧目录 `papergraph/papergraph-data` 改名迁入。
 
 新增持久化字段时，沿用同样的做法：在 `Store._load()` 里补默认值，并把字段加入 `updatePaper` 的白名单。
@@ -195,7 +202,9 @@ Semantic Scholar 请求经过独立的串行节流（间隔约 1.1 秒）和 429
 
 PDF 高亮点击由 `PdfViewer` 按页面百分比坐标命中，`app.js` 展示改色、批注与删除菜单。带文字批注的高亮以彩色下划线标在文字下方，在每页右侧生成 Markdown 卡片，SVG 引线从下划线端点连到卡片；水平区间相交且垂直间距不足的下划线向下分配独立轨道，引线按垂直顺序使用分离的右侧正交通道，避免共用线段与交叉。缩放或重绘时根据同一组百分比坐标重新布局，不新增持久化字段。文本选择弹条可直接把选中文字送入既有全文搜索。
 
-阅读器可导出 `.pwpackage` 批注包，导入弹窗可还原。该文件是带版本标识的 JSON，包含原始 PDF 的 Base64、论文元数据与批注；桌面端由 `service.exportAnnotationPackage` / `importAnnotationPackageBuffer` 处理，网页端在 `bridge.js` 提供同等实现。恢复时按 PDF 哈希复用论文，元数据只经过白名单更新，批注按 ID 合并且包内版本优先，不删除本地新增批注。包格式不属于 Agent HTTP/MCP 契约。
+阅读器的分享菜单提供“渲染 PDF”与“打包”。“渲染 PDF”由 `pdf-export.js` 逐页重新渲染原文，按归一化坐标绘制高亮与便利贴，并在原页右侧拼接 320pt 批注栏；文字自动换行，放不下的批注以同一原页的续页保留。`shared/pdf-writer.mjs` 把 JPEG 页面写成标准单文件 PDF，桌面端通过 `ann:exportRenderedPdf` 弹出保存对话框，网页端下载 Blob。导出页是固化图像，不保留原文文本层；该格式不属于 Agent HTTP/MCP 契约。
+
+“打包”导出 `.pwpackage` 批注包，导入弹窗可还原。该文件是带版本标识的 JSON，包含原始 PDF 的 Base64、论文元数据与批注；桌面端由 `service.exportAnnotationPackage` / `importAnnotationPackageBuffer` 处理，网页端在 `bridge.js` 提供同等实现。恢复时按 PDF 哈希复用论文，元数据只经过白名单更新，批注按 ID 合并且包内版本优先，不删除本地新增批注。包格式不属于 Agent HTTP/MCP 契约。
 
 ### 5.6 图谱、相似度与发现
 
@@ -204,6 +213,14 @@ PDF 高亮点击由 `PdfViewer` 按页面百分比坐标命中，`app.js` 展示
 - 图谱筛选由 `app.js` 的 `graphFilters` 管理：星级与作者维度取交集，所选作者之间取并集，再与上下游发展史范围取交集；本地设置保存星级与作者列表。详情栏作者按钮可直接切换作者筛选。顶栏搜索复用 `GraphView.searchMatchedIds` 高亮全部匹配节点并弱化其余节点，不再自动选中首个结果。
 - 选中节点后按跳数分色；网络视图 Shift 多选高亮最短路径，时间线视图由 `collectPathsBetween` 高亮选中节点两两之间的全部引用链（无引用链时退回全部最短无向路径）；上下游发展史由 `collectLineageIds` 沿引用方向递归收集。
 - 相似度是文献耦合与同被引的余弦重叠：每篇论文的特征是参考文献集合与被引集合，数据来自库内边和 `externalRefs`，全部在本地计算。库外发现由 `aggregateExternal` 汇总全库的未入库条目。
+
+### 5.7 全局笔记编辑与关联
+
+- 全局笔记中心与阅读器共用 `NoteEditor` 实例，切换入口时保留草稿。编辑器以 700ms 防抖串行保存，切换笔记或视图前 flush；未确认落盘的草稿保存在本机 localStorage。
+- `revision` 做乐观并发控制。只有关联元数据变化时可重基，标题或正文冲突时保留本地草稿并提供对方版本、保留我的版本和另存副本，不静默覆盖。旧 `Paper.notes` 写入保持最后写入生效，同时递增主笔记修订号。
+- `[[`、 `@`、`/` 分别触发笔记、论文和 Markdown 命令补全；中文输入法组合期间不接受补全。即时预览复用转义后的 Markdown 渲染，内部链接使用稳定 id 和可选页码，原始 HTML 不进入 DOM。
+- 本地联想按词汇、共同论文、共同标签、已有双链与引用邻接计算并显示原因，不联网、不自动建立关联。正式论文关联与正文提及、引用边是三种不同语义。
+- PDF 选文可追加为带页码论文链接的摘录；高亮和便利贴仍是独立批注数据。批注包格式不变，仅携带主笔记，不携带其他独立关联笔记。
 
 ## 6. Agent 接口层
 
@@ -215,7 +232,7 @@ PDF 高亮点击由 `PdfViewer` 按页面百分比坐标命中，`app.js` 展示
 | MCP Server | `mcp/paperweave-mcp.js` | stdio JSON-RPC，把工具调用翻译为 HTTP 请求；自行发现连接信息文件 |
 | 浏览器插件 | `extension/background.js` | 扫描 24680–24700 发现桌面端，经 `/api/connector/pair` 取得令牌 |
 
-应用启动时把端口与令牌写入 `agent-api.json`（数据目录，以及可写时的可执行文件同目录）。打包时 `agents/AGENTS.md`、`mcp/paperweave-mcp.js`、`extension/` 通过 `extraResources` 进入安装包的 `resources/`；打包版每次启动还会尝试把前两者复制到可执行文件同目录，目录不可写时静默跳过。
+应用启动时把端口与令牌写入 `agent-api.json`（数据目录，以及可写时的可执行文件同目录）。打包时 `agents/AGENTS.md`、`agents/BOOTSTRAP.md`、`.agents/skills/paperweave/SKILL.md`、`mcp/paperweave-mcp.js`、`extension/` 通过 `extraResources` 进入安装包的 `resources/`；打包版每次启动还会尝试把前四个 Agent 配套文件复制到可执行文件同目录，目录不可写时静默跳过。
 
 MCP 握手通过 `instructions` 提供科研助理的取证规则，`tools` 执行读写，`resources` 提供正文与操作指南，`prompts` 提供精读、综述、洞察和兴趣高亮流程。PDF 文本提取与原文坐标定位放在 `service.js`，由 HTTP 和 MCP 共用；每次调用限制页数与返回量。
 

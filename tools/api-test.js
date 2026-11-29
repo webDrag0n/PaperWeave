@@ -74,7 +74,7 @@ async function main() {
     // 探活与鉴权
     const ping = await req(base, 'GET', '/api/ping');
     check('ping 无需令牌', ping.status === 200 && ping.json.ok);
-    check('API 版本 10（论文正文与定点批注）', ping.json.api === 10, 'api=' + ping.json.api);
+    check('API 版本 11（全局双链笔记）', ping.json.api === 11, 'api=' + ping.json.api);
     const noAuth = await req(base, 'GET', '/api/papers');
     check('无令牌被拒绝 401', noAuth.status === 401);
     const badAuth = await req(base, 'GET', '/api/papers', null, 'wrong-token');
@@ -127,6 +127,37 @@ async function main() {
     check('PATCH 更新笔记与标签', r.json.ok && r.json.data.notes.includes('Agent 笔记'));
     r = await req(base, 'GET', `/api/papers/${attention.id}`, null, tk);
     check('GET 详情包含笔记', r.json.data.notes.includes('自回归测试') && r.json.data.tags.includes('agent'));
+
+    // 全局独立笔记与旧主笔记兼容
+    r = await req(base, 'GET', `/api/notes?paperId=${attention.id}`, null, tk);
+    check('旧 notes 映射为论文主笔记', r.json.ok && r.json.data.length === 1 && r.json.data[0].content.includes('Agent 笔记') && !!r.json.data[0].id);
+    const primaryNoteId = r.json.data[0].id;
+    r = await req(base, 'GET', `/api/papers/${attention.id}`, null, tk);
+    check('论文暴露主笔记指针', r.json.data.primaryNoteId === primaryNoteId);
+    r = await req(base, 'POST', '/api/notes', { title: '跨论文综述', content: '初始内容', paperIds: [attention.id], tags: ['review'] }, tk);
+    check('创建独立笔记', r.json.ok && r.json.data.revision === 1 && r.json.data.paperIds[0] === attention.id);
+    const noteId = r.json.data.id;
+    r = await req(base, 'PATCH', `/api/notes/${noteId}`, { content: '过期写入', revision: 999 }, tk);
+    check('笔记修订冲突返回 409 与当前版本', r.status === 409 && !r.json.ok && r.json.data.content === '初始内容');
+    r = await req(base, 'PATCH', `/api/notes/${noteId}`, { title: '跨论文综述', content: '更新内容 [[n_' + primaryNoteId.replace(/^n_/, '') + '|主笔记]]', revision: 1 }, tk);
+    check('按修订更新笔记与稳定内链', r.json.ok && r.json.data.revision === 2 && r.json.data.content.includes(primaryNoteId));
+    r = await req(base, 'PUT', `/api/notes/${noteId}/papers/${bert.id}?primary=1`, null, tk);
+    check('关联另一论文并设为主笔记', r.json.ok && r.json.data.paperIds.includes(bert.id));
+    r = await req(base, 'GET', `/api/papers/${bert.id}`, null, tk);
+    check('主笔记切换同步旧 Paper.notes', r.json.data.primaryNoteId === noteId && r.json.data.notes.includes('更新内容'));
+    r = await req(base, 'DELETE', `/api/notes/${noteId}/papers/${bert.id}`, null, tk);
+    check('解除论文关联保留正文', r.json.ok && !r.json.data.paperIds.includes(bert.id) && r.json.data.content.includes('更新内容'));
+    r = await req(base, 'GET', '/api/notes?query=' + encodeURIComponent('更新内容'), null, tk);
+    check('全局笔记搜索', r.json.ok && r.json.data.some(note => note.id === noteId));
+    r = await req(base, 'DELETE', `/api/notes/${noteId}`, null, tk);
+    check('笔记移入最近删除', r.json.ok && r.json.data.permanent === false);
+    r = await req(base, 'GET', `/api/notes/${noteId}`, null, tk);
+    check('最近删除默认不可读取', r.status === 404);
+    r = await req(base, 'POST', `/api/notes/${noteId}/restore`, null, tk);
+    check('恢复最近删除笔记', r.json.ok && r.json.data.deletedAt === null);
+    r = await req(base, 'DELETE', `/api/notes/${noteId}?permanent=1`, null, tk);
+    check('彻底删除独立笔记', r.json.ok && r.json.data.permanent === true);
+
     // 阅读位置字段（0.2.0 新增）
     r = await req(base, 'PATCH', `/api/papers/${attention.id}`, { lastPage: 2 }, tk);
     check('PATCH 更新阅读位置 lastPage', r.json.ok && r.json.data.lastPage === 2, JSON.stringify(r.json.data && r.json.data.lastPage));

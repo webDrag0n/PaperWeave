@@ -114,7 +114,8 @@ async function main() {
     // 4. tools/list
     const list = await mcp.request('tools/list');
     const names = (list.result.tools || []).map(t => t.name);
-    check('tools/list 返回 35 个工具', names.length === 35, names.length + ' 个');
+    check('tools/list 返回 43 个工具', names.length === 43, names.length + ' 个');
+    check('全局笔记工具存在', ['paperweave_list_notes', 'paperweave_create_note', 'paperweave_update_note', 'paperweave_link_note', 'paperweave_unlink_note', 'paperweave_restore_note'].every(name => names.includes(name)));
     check('正文阅读与原文定位工具存在', names.includes('paperweave_read_pages') && names.includes('paperweave_find_text'));
     check('单条批注与跨库工具存在', names.includes('paperweave_update_annotation') && names.includes('paperweave_delete_annotation') && names.includes('paperweave_list_all_papers') && names.includes('paperweave_list_all_links'));
     check('拆分工具存在', names.includes('paperweave_fetch_references') && names.includes('paperweave_fetch_citations'));
@@ -151,6 +152,28 @@ async function main() {
     check('update_paper 评星 rating', !r.error && r.data.rating === 4, JSON.stringify(r.data && r.data.rating));
     r = await mcp.callTool('paperweave_get_paper', { id: attention.id });
     check('get_paper 读详情', r.data.tags.includes('mcp'));
+
+    // 6.5 全局独立笔记
+    const bert = papers.find(p => /BERT/.test(p.title));
+    r = await mcp.callTool('paperweave_create_note', { title: 'MCP 独立综述', content: '初稿', paperIds: [attention.id], tags: ['review'] });
+    check('create_note 创建独立笔记', !r.error && r.data.revision === 1);
+    const independentNoteId = r.data.id;
+    r = await mcp.callTool('paperweave_update_note', { id: independentNoteId, content: '# MCP 独立综述', revision: 1 });
+    check('update_note 按修订保存', !r.error && r.data.revision === 2 && r.data.content.includes('独立综述'));
+    r = await mcp.callTool('paperweave_update_note', { id: independentNoteId, content: '过期内容', revision: 1 });
+    check('update_note 拒绝过期修订', !!r.error && r.error.includes('其他入口修改'));
+    r = await mcp.callTool('paperweave_link_note', { id: independentNoteId, paperId: bert.id, primary: true });
+    check('link_note 关联并设为主笔记', !r.error && r.data.paperIds.includes(bert.id));
+    r = await mcp.callTool('paperweave_get_paper', { id: bert.id });
+    check('主笔记同步 Paper.notes', r.data.primaryNoteId === independentNoteId && r.data.notes.includes('MCP 独立综述'));
+    r = await mcp.callTool('paperweave_unlink_note', { id: independentNoteId, paperId: bert.id });
+    check('unlink_note 保留独立笔记', !r.error && !r.data.paperIds.includes(bert.id) && r.data.content.includes('独立综述'));
+    r = await mcp.callTool('paperweave_list_notes', { paperId: attention.id });
+    check('list_notes 按论文筛选', !r.error && r.data.some(note => note.id === independentNoteId));
+    r = await mcp.callTool('paperweave_delete_note', { id: independentNoteId });
+    check('delete_note 移入最近删除', !r.error && r.data.permanent === false);
+    r = await mcp.callTool('paperweave_restore_note', { id: independentNoteId });
+    check('restore_note 恢复笔记', !r.error && r.data.deletedAt === null);
 
     // 7. 批注
     r = await mcp.callTool('paperweave_add_annotation', {
@@ -197,9 +220,9 @@ async function main() {
 
     // 8.5 Resources
     let rr = await mcp.request('resources/list');
-    check('resources/list 返回 5 个资源', rr.result.resources.length === 5);
+    check('resources/list 返回 6 个资源', rr.result.resources.length === 6);
     rr = await mcp.request('resources/templates/list');
-    check('resources/templates/list 返回 5 个模板', rr.result.resourceTemplates.length === 5);
+    check('resources/templates/list 返回 6 个模板', rr.result.resourceTemplates.length === 6);
     rr = await mcp.request('resources/read', { uri: 'paperweave://guide' });
     check('科研助理指南资源', rr.result && rr.result.contents[0].text.includes('页码'));
     rr = await mcp.request('resources/read', { uri: 'paperweave://all-papers' });
@@ -221,8 +244,14 @@ async function main() {
     check('读取资源论文批注', rr.result && Array.isArray(JSON.parse(rr.result.contents[0].text)));
     rr = await mcp.request('resources/read', { uri: 'paperweave://graph' });
     check('读取资源图谱快照', rr.result && JSON.parse(rr.result.contents[0].text).edges.length >= 5);
+    rr = await mcp.request('resources/read', { uri: 'paperweave://notes' });
+    check('读取全局笔记列表资源', rr.result && JSON.parse(rr.result.contents[0].text).some(note => note.id === independentNoteId));
+    rr = await mcp.request('resources/read', { uri: `paperweave://notes/${independentNoteId}` });
+    check('读取独立笔记 Markdown 资源', rr.result && rr.result.contents[0].mimeType === 'text/markdown' && rr.result.contents[0].text.includes('MCP 独立综述'));
     rr = await mcp.request('resources/read', { uri: 'paperweave://unknown/x' });
     check('未知资源 URI 返回错误', !!rr.error, rr.error && rr.error.message);
+    r = await mcp.callTool('paperweave_delete_note', { id: independentNoteId, permanent: true });
+    check('delete_note 彻底删除', !r.error && r.data.permanent === true);
 
     // 8.6 Prompts
     let pr = await mcp.request('prompts/list');

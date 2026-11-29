@@ -27,6 +27,7 @@
       <input id="searchInput" type="search" data-i18n-ph="搜索论文标题、作者、标签、DOI…" placeholder="搜索论文标题、作者、标签、DOI…" autocomplete="off">
     </div>
     <div class="top-actions">
+      <button class="btn" id="btnNotes" data-i18n="📝 笔记" data-i18n-title="打开全局笔记中心" title="打开全局笔记中心">📝 笔记</button>
       <button class="btn" id="btnSettings" data-i18n="⚙ 设置" data-i18n-title="论文下载与数据目录" title="论文下载与数据目录">⚙ 设置</button>
       <button class="icon-btn wide" id="btnLang" data-i18n-title="切换中英文界面" title="切换中英文界面">🔤 EN</button>
       <button class="icon-btn wide" id="btnTheme" data-i18n-title="切换浅色 / 深色主题" title="切换浅色 / 深色主题">☀️</button>
@@ -109,6 +110,45 @@
       </div>
     </section>
 
+    <!-- 全局笔记中心 -->
+    <section id="notesView" class="view hidden">
+      <div class="notes-layout">
+        <aside id="notesBrowser">
+          <button class="btn notes-back" id="btnNotesBack" data-i18n="← 论文库" data-i18n-title="退出笔记中心并返回论文库" title="退出笔记中心并返回论文库">← 论文库</button>
+          <div class="notes-browser-head">
+            <div><h2 data-i18n="全部笔记">全部笔记</h2><span id="notesCount">0 篇笔记</span></div>
+            <button class="btn btn-primary" id="btnNewNote" data-i18n="＋ 新建笔记">＋ 新建笔记</button>
+          </div>
+          <div class="notes-filters">
+            <select id="notesKindFilter" data-i18n-title="笔记类型" title="笔记类型">
+              <option value="all" data-i18n="全部笔记">全部笔记</option>
+              <option value="standalone" data-i18n="独立笔记">独立笔记</option>
+              <option value="primary" data-i18n="论文主笔记">论文主笔记</option>
+              <option value="deleted" data-i18n="最近删除">最近删除</option>
+            </select>
+            <select id="notesLibraryFilter" data-i18n-title="按论文库筛选" title="按论文库筛选"></select>
+            <select id="notesPaperFilter" data-i18n-title="按关联论文筛选" title="按关联论文筛选"></select>
+            <select id="notesSort" data-i18n-title="笔记排序" title="笔记排序">
+              <option value="updated" data-i18n="最近更新">最近更新</option>
+              <option value="created" data-i18n="最近创建">最近创建</option>
+              <option value="title" data-i18n="标题 A→Z">标题 A→Z</option>
+            </select>
+          </div>
+          <div id="notesList" class="notes-list"></div>
+        </aside>
+        <main id="notesDocument">
+          <div id="noteDocumentActions" class="note-document-actions hidden"></div>
+          <div id="notesEmpty" class="notes-empty-state">
+            <div class="empty-icon">📝</div>
+            <h2 data-i18n="把阅读沉淀成知识网络">把阅读沉淀成知识网络</h2>
+            <p data-i18n="新建独立笔记，或在阅读器中关联论文。输入 [[ 链接笔记，@ 提及论文，/ 插入格式。">新建独立笔记，或在阅读器中关联论文。输入 [[ 链接笔记，@ 提及论文，/ 插入格式。</p>
+          </div>
+          <div id="noteEditorMount" class="hidden"></div>
+        </main>
+        <aside id="noteContextPanel"></aside>
+      </div>
+    </section>
+
     <!-- 3D 关系图视图 -->
     <section id="graphView" class="view hidden">
       <div id="graphCanvasWrap"></div>
@@ -158,7 +198,7 @@
         <b id="hopLabel">2</b>
         <span class="hop-tip" data-i18n="Shift+点击可多选，自动勾勒最短关联">Shift+点击可多选，自动勾勒最短关联</span>
       </div>
-      <div id="graphLegend">
+      <div id="graphLegend" tabindex="0">
         <div><span class="dot" style="background:#ffd54a"></span><span data-i18n="选中论文">选中论文</span></div>
         <div><span class="dot" style="background:#4aa3ff"></span><span data-i18n="1 跳（直接关联）">1 跳（直接关联）</span></div>
         <div><span class="dot" style="background:#ff7a4a"></span><span data-i18n="2 跳">2 跳</span></div>
@@ -166,7 +206,11 @@
         <div><span class="dot" style="background:#7bf1a8"></span><span data-i18n="4 跳">4 跳</span></div>
         <div><span class="dot" style="background:#f06292"></span><span data-i18n="5 跳">5 跳</span></div>
         <div><span class="dot" style="background:#5b6270"></span><span data-i18n="跳数外的论文（灰色）">跳数外的论文（灰色）</span></div>
-        <div class="legend-tip" data-i18n="拖动旋转 · 滚轮缩放 · 单击选中 · Shift+点击多选 · 双击打开 · Esc 返回">拖动旋转 · 滚轮缩放 · 单击选中 · Shift+点击多选 · 双击打开 · Esc 返回</div>
+        <div class="legend-tip">
+          <span data-i18n="拖动旋转 · 滚轮缩放">拖动旋转 · 滚轮缩放</span>
+          <span data-i18n="单击选中 · Shift+点击多选">单击选中 · Shift+点击多选</span>
+          <span data-i18n="双击打开 · Esc 返回">双击打开 · Esc 返回</span>
+        </div>
       </div>
       <div id="graphTooltip" class="hidden"></div>
       <div id="graphSide" class="hidden">
@@ -199,36 +243,42 @@
       <div id="readerHeader">
         <button class="btn" id="btnBackLib" data-i18n="← 论文库">← 论文库</button>
         <div class="reader-title" id="readerTitle"></div>
-        <div class="reader-controls">
-          <button class="icon-btn wide" id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图">🌐</button>
-          <span class="sep"></span>
-          <button class="icon-btn" id="zoomOut" data-i18n-title="缩小" title="缩小">−</button>
-          <span id="zoomLabel">100%</span>
-          <button class="icon-btn" id="zoomIn" data-i18n-title="放大" title="放大">＋</button>
-          <button class="icon-btn wide" id="btnFitWidth" data-i18n-title="适应页面宽度" title="适应页面宽度">↔</button>
-          <span class="sep"></span>
-          <span class="page-jump" data-i18n-title="跳转页码" title="跳转页码">
-            <input id="pageJumpInput" type="number" min="1" data-i18n-ph="页码" placeholder="页码">
-            <span id="pageTotalLabel">/ —</span>
-          </span>
-          <button class="icon-btn wide" id="btnEyeCare" data-i18n-title="护眼模式（深色反色）" title="护眼模式（深色反色）">🌙</button>
-          <span class="sep"></span>
-          <div class="hl-colors" id="hlColors" title="高亮颜色">
-            <button class="hl-dot" data-color="#ffe74a" style="background:#ffe74a"></button>
-            <button class="hl-dot" data-color="#7bf1a8" style="background:#7bf1a8"></button>
-            <button class="hl-dot" data-color="#7ac7ff" style="background:#7ac7ff"></button>
-            <button class="hl-dot" data-color="#ff9ad5" style="background:#ff9ad5"></button>
-            <button class="hl-dot" data-color="#ffb27a" style="background:#ffb27a"></button>
-          </div>
-          <button class="btn" id="btnStickyMode" data-i18n="📌 便利贴" data-i18n-title="在页面上放置便利贴" title="在页面上放置便利贴">📌 便利贴</button>
-          <button class="icon-btn wide" id="btnExportPackage" data-i18n-title="导出 PDF 与批注包" title="导出 PDF 与批注包">⇪</button>
-          <button class="icon-btn wide" id="btnTogglePanel" data-i18n-title="收起 / 展开右侧面板" title="收起 / 展开右侧面板">⇥</button>
-        </div>
       </div>
       <div id="readerBody">
-        <!-- 目录：左侧可展开的半透明侧边栏 -->
+        <!-- 目录与阅读工具：左侧可展开的半透明侧边栏 -->
         <div id="outlineRail">
           <button id="btnOutline" data-i18n-title="目录（点击展开）" title="目录（点击展开）">📑<span class="rail-label" data-i18n="目录">目录</span></button>
+          <div class="reader-controls">
+            <button class="icon-btn wide" id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图">🌐</button>
+            <span class="sep"></span>
+            <button class="icon-btn" id="zoomOut" data-i18n-title="缩小" title="缩小">−</button>
+            <span id="zoomLabel">100%</span>
+            <button class="icon-btn" id="zoomIn" data-i18n-title="放大" title="放大">＋</button>
+            <button class="icon-btn wide" id="btnFitWidth" data-i18n-title="适应页面宽度" title="适应页面宽度">↔</button>
+            <span class="sep"></span>
+            <span class="page-jump" data-i18n-title="跳转页码" title="跳转页码">
+              <input id="pageJumpInput" type="number" min="1" data-i18n-ph="页码" placeholder="页码">
+              <span id="pageTotalLabel">/ —</span>
+            </span>
+            <button class="icon-btn wide" id="btnEyeCare" data-i18n-title="护眼模式（深色反色）" title="护眼模式（深色反色）">🌙</button>
+            <span class="sep"></span>
+            <div class="hl-colors" id="hlColors" title="高亮颜色">
+              <button class="hl-dot" data-color="#ffe74a" style="background:#ffe74a"></button>
+              <button class="hl-dot" data-color="#7bf1a8" style="background:#7bf1a8"></button>
+              <button class="hl-dot" data-color="#7ac7ff" style="background:#7ac7ff"></button>
+              <button class="hl-dot" data-color="#ff9ad5" style="background:#ff9ad5"></button>
+              <button class="hl-dot" data-color="#ffb27a" style="background:#ffb27a"></button>
+            </div>
+            <button class="btn" id="btnStickyMode" data-i18n="📌 便利贴" data-i18n-title="在页面上放置便利贴" title="在页面上放置便利贴">📌 便利贴</button>
+            <div id="exportShare" class="export-share">
+              <button class="icon-btn wide" id="btnExportShare" data-i18n-title="分享 / 导出" title="分享 / 导出" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle>
+                  <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
         <div id="outlinePanel" class="hidden">
           <div class="op-head">
@@ -242,6 +292,7 @@
         </div>
         <aside id="readerPanel">
           <div class="tabs">
+            <button class="icon-btn" id="btnTogglePanel" data-i18n-title="收起 / 展开右侧面板" title="收起 / 展开右侧面板" aria-expanded="true">⇥</button>
             <button class="tab active" data-tab="info" data-i18n="信息">信息</button>
             <button class="tab" data-tab="annots"><span data-i18n="批注">批注</span> <span class="badge" id="annotCount">0</span></button>
             <button class="tab" data-tab="notes" data-i18n="笔记">笔记</button>
@@ -268,13 +319,15 @@
             <div id="annotList" class="annot-list"></div>
           </div>
           <div class="tab-page hidden" id="tab-notes">
-            <div class="notes-toolbar">
-              <button class="btn small" id="btnNotesEdit" data-i18n="编辑">编辑</button>
-              <button class="btn small" id="btnNotesPreview" data-i18n="预览">预览</button>
-              <span class="notes-hint" data-i18n="支持 Markdown">支持 Markdown</span>
+            <div class="reader-notes-toolbar">
+              <button class="btn small btn-primary" id="readerNewNote" data-i18n="＋ 关联新笔记">＋ 关联新笔记</button>
+              <button class="btn small" id="readerNewPrimaryNote" data-i18n="＋ 论文主笔记">＋ 论文主笔记</button>
+              <button class="btn small" id="readerLinkNote" data-i18n="关联已有笔记">关联已有笔记</button>
+              <button class="btn small" id="readerAllNotes" data-i18n="全部笔记">全部笔记</button>
             </div>
-            <textarea id="notesEditor" data-i18n-ph="为这篇论文写笔记…\n\n# 核心想法\n- 要点 1\n- 要点 2" placeholder="为这篇论文写笔记…&#10;&#10;# 核心想法&#10;- 要点 1&#10;- 要点 2"></textarea>
-            <div id="notesPreview" class="markdown hidden"></div>
+            <div id="readerLinkedNotes" class="reader-linked-notes"></div>
+            <div id="readerNotesEmpty" class="notes-empty" data-i18n="还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。">还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。</div>
+            <div id="readerNoteEditorMount" class="hidden"></div>
           </div>
           <div class="tab-page hidden" id="tab-refs">
             <details id="refsDownloadFailures" class="refs-download-failures hidden">
@@ -346,6 +399,7 @@
     <button class="hl-dot" data-color="#ffb27a" style="background:#ffb27a" data-i18n-title="橙色高亮" title="橙色高亮"></button>
     <span class="sep"></span>
     <button id="selComment" data-i18n-title="高亮并添加批注" title="高亮并添加批注">💬</button>
+    <button id="selToNote" data-i18n-title="摘录到当前论文笔记并保留页码链接" title="摘录到当前论文笔记并保留页码链接">↗</button>
     <button id="selSearch" data-i18n-title="在本文中搜索选中文字" title="在本文中搜索选中文字">🔍</button>
     <button id="selCopy" data-i18n-title="复制文本" title="复制文本">⧉</button>
   </div>
@@ -538,6 +592,11 @@
         <button class="btn btn-primary" id="conflictMerge" data-i18n="使用已有论文">使用已有论文</button>
       </div>
     </div>
+  </div>
+
+  <div id="exportMenu" class="export-menu hidden" role="menu" aria-labelledby="btnExportShare">
+    <button id="btnExportRenderedPdf" role="menuitem" data-i18n-title="将高亮与批注渲染到右侧空白区域" title="将高亮与批注渲染到右侧空白区域"><span aria-hidden="true">▧</span><span data-i18n="渲染 PDF">渲染 PDF</span></button>
+    <button id="btnExportPackage" role="menuitem" data-i18n-title="导出 PDF 与批注包" title="导出 PDF 与批注包"><span aria-hidden="true">⇪</span><span data-i18n="打包">打包</span></button>
   </div>
 
   <div id="toast" class="toast hidden"></div>

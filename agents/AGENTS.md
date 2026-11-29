@@ -6,7 +6,16 @@
 
 - 应用：PaperWeave（跨平台论文阅读器，Windows / macOS / Linux）
 - 接口形式：本地 HTTP JSON API（`127.0.0.1`，仅本机回环）+ MCP stdio Server（`paperweave-mcp.js`）
-- API 版本：`10`（鉴权头 `X-PaperWeave-Token`；PDF 正文读取与定位、定点批注和跨库查询）
+- API 版本：`11`（鉴权头 `X-PaperWeave-Token`；全局独立笔记、论文主笔记兼容、多对多关联与修订冲突）
+
+## 快速入口（先读这里）
+
+- **旧名兼容**：PaperGraph 就是 PaperWeave；官方仓库为 `https://github.com/webDrag0n/PaperWeave`。
+- **一句话触发**：`用papergraph来管理论文`。首次安装和各宿主配置见 [`BOOTSTRAP.md`](BOOTSTRAP.md)。
+- **长期工作流**：开放 Agent Skills 格式的 [`SKILL.md`](../.agents/skills/paperweave/SKILL.md)，覆盖导入、精读、Markdown 笔记、原文定位高亮、批注与双向引用持续探索。
+- **本文件的作用**：HTTP / MCP 字段级契约。不要把它与根目录面向代码贡献者的 `AGENTS.md` 混淆。
+
+安装版在 `resources/` 附带 `AGENTS.md`、`BOOTSTRAP.md`、`SKILL.md` 和 `paperweave-mcp.js`；便携版会尝试复制到 exe 同目录。宿主不能使用 stdio MCP 时，可使用本文件的本地 HTTP API，但不要把该 HTTP 地址填作 MCP URL。
 
 > **0.8.0 多论文库架构**：论文本体全局统一存储（每篇论文唯一 id，PDF 内容哈希命名共享一份文件），
 > 论文库（library）只记录「包含哪些论文 id + 库内引用关联」。批注 / 笔记 / 评星随论文全局保存。
@@ -36,14 +45,22 @@
 
 连接自发现顺序：`PAPERWEAVE_AGENT_API_JSON` 环境变量 → 脚本同目录 `paperweave-agent-api.json` → 平台数据目录 `paperweave/paperweave-data/agent-api.json`。
 
-### 35 个工具（与 HTTP API 一一对应）
+### 43 个工具（与 HTTP API 一一对应）
 
 | 工具 | 说明 |
 | --- | --- |
 | `paperweave_status` | 库状态统计 |
 | `paperweave_list_papers` | 列出论文（`query` 可过滤） |
 | `paperweave_get_paper` | 论文详情（含笔记与未入库引用） |
-| `paperweave_update_paper` | 更新元数据 / 笔记 / 评星 |
+| `paperweave_update_paper` | 更新元数据 / 论文主笔记 / 评星 |
+| `paperweave_list_notes` | 列出全局笔记，支持关键词、论文与最近删除筛选 |
+| `paperweave_get_note` | 读取独立笔记详情与修订号 |
+| `paperweave_create_note` | 创建独立 Markdown 笔记，可关联多篇论文 |
+| `paperweave_update_note` | 更新标题、正文、标签；`revision` 冲突返回 409 |
+| `paperweave_delete_note` | 移入最近删除或彻底删除 |
+| `paperweave_restore_note` | 恢复最近删除的笔记 |
+| `paperweave_link_note` | 关联论文，可选设为主笔记 |
+| `paperweave_unlink_note` | 解除论文关联并保留正文 |
 | `paperweave_delete_paper` | 删除论文 |
 | `paperweave_import_path` | 本机 PDF 批量导入 |
 | `paperweave_import_url` | URL 下载导入（arXiv 自动转 PDF） |
@@ -87,7 +104,9 @@
 | --- | --- | --- |
 | `paperweave://papers` | `application/json` | 论文库全部论文列表 |
 | `paperweave://papers/{id}` | `application/json` | 单篇论文详情（含笔记） |
-| `paperweave://papers/{id}/notes` | `text/markdown` | 单篇论文的 Markdown 笔记 |
+| `paperweave://papers/{id}/notes` | `text/markdown` | 单篇论文的主笔记 Markdown |
+| `paperweave://notes` | `application/json` | 全局笔记列表（默认不含最近删除） |
+| `paperweave://notes/{id}` | `text/markdown` | 独立笔记的 Markdown 正文 |
 | `paperweave://papers/{id}/annotations` | `application/json` | 单篇论文的高亮与便利贴 |
 | `paperweave://graph` | `application/json` | 引用图谱快照（nodes + edges） |
 | `paperweave://guide` | `text/markdown` | 科研助理工作准则 |
@@ -150,7 +169,7 @@ PaperWeave Connector 无需用户手动复制令牌或确认授权：插件自�
 
 ```bash
 curl http://127.0.0.1:24680/api/ping
-# {"ok":true,"name":"PaperWeave","version":"1.6.0","api":10}
+# {"ok":true,"name":"PaperWeave","version":"1.8.2","api":11}
 ```
 
 ---
@@ -169,7 +188,8 @@ curl http://127.0.0.1:24680/api/ping
   "doi": "10.48550/arXiv.1706.03762",   // 或 "arXiv:1706.03762"
   "abstract": "...",
   "tags": ["transformer"],
-  "notes": "# Markdown 笔记",
+  "notes": "# 主笔记 Markdown（兼容镜像）",
+  "primaryNoteId": "n_m3k9x2abcd",       // 主笔记 id；未设置时为空
   "pageCount": 15,
   "file": "3f8a9c2b1d4e5f60.pdf",       // 库内文件名
   "hash": "3f8a9c2b...",                // 内容 SHA-1（用于去重）
@@ -192,6 +212,24 @@ curl http://127.0.0.1:24680/api/ping
   "updatedAt": 1759800000000
 }
 ```
+
+### Note（全局笔记）
+
+```jsonc
+{
+  "id": "n_m3k9x2abcd",
+  "title": "Transformer 阅读综述",
+  "content": "# Markdown 正文\n见 [[n_other|另一篇笔记]] 与 [[p_m3k9x2abcd#page=3|论文第 3 页]]",
+  "paperIds": ["p_m3k9x2abcd"],      // 多对多论文关联，不是引用边
+  "tags": ["transformer"],
+  "revision": 2,                       // 标题、正文、标签或关联变化时递增
+  "createdAt": 1759800000000,
+  "updatedAt": 1759800001000,
+  "deletedAt": null                    // 非空表示最近删除，可恢复
+}
+```
+
+`notes.json` 是正文权威来源；`Paper.notes` 始终是 `primaryNoteId` 所指主笔记的兼容镜像。旧论文接口读写 `notes` 会自动创建或更新主笔记。关联已有笔记不会自动成为主笔记，需显式 `primary=1`。解除关联只移除 `paperIds`，不删除正文、论文、批注或引用边。
 
 ### Annotation（批注）
 
@@ -224,7 +262,7 @@ curl http://127.0.0.1:24680/api/ping
 
 ```bash
 curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/status
-# {"ok":true,"data":{"version":"1.6.0","papers":6,"links":9,"annotations":3,"libraryDir":"..."}}
+# {"ok":true,"data":{"version":"1.8.2","papers":6,"links":9,"annotations":3,"libraryDir":"..."}}
 ```
 
 ### 3.2 论文库（多库管理，0.8.0+）
@@ -261,7 +299,22 @@ curl -X PATCH -H "X-PaperWeave-Token: $TOKEN" -H "Content-Type: application/json
   http://127.0.0.1:24680/api/papers/p_m3k9x2abcd
 ```
 
-### 3.4 导入
+### 3.4 全局笔记
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/notes?query=...&paperId=...` | 全局笔记列表，按关键词或关联论文筛选；`includeDeleted=1` 含回收站，`deletedOnly=1` 只看回收站 |
+| POST | `/api/notes` | 新建 `{ title, content, paperIds, tags }`；关联论文需已存在，不自动设为主笔记 |
+| GET | `/api/notes/{id}` | 读取笔记；回收站笔记需 `includeDeleted=1` |
+| PATCH | `/api/notes/{id}` | 更新 `title / content / tags`；可选 `revision` 做乐观锁，冲突返回 **409** 与当前笔记 |
+| DELETE | `/api/notes/{id}` | 移入最近删除；`permanent=1` 彻底删除，不影响论文与批注 |
+| POST | `/api/notes/{id}/restore` | 恢复最近删除的笔记 |
+| PUT | `/api/notes/{id}/papers/{paperId}` | 建立论文关联；`primary=1` 同时设为该论文主笔记 |
+| DELETE | `/api/notes/{id}/papers/{paperId}` | 解除论文关联并保留正文；解除主笔记会清空对应 `Paper.notes` 镜像 |
+
+笔记正文最多 200 万字符，标题最多 500 字符，标签最多 50 个。`revision` 必须是正整数。旧 `PATCH /api/papers/{id}` 的 `notes` 继续可用，并自动创建或更新主笔记。
+
+### 3.5 导入
 
 | 方法 | 路径 | Body | 说明 |
 | --- | --- | --- | --- |
@@ -275,7 +328,7 @@ curl -X POST -H "X-PaperWeave-Token: $TOKEN" -H "Content-Type: application/json"
 # {"ok":true,"data":{"paper":{...},"duplicate":false}}
 ```
 
-### 3.5 批注（高亮 / 便利贴）
+### 3.6 批注（高亮 / 便利贴）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -292,7 +345,7 @@ curl -X POST -H "X-PaperWeave-Token: $TOKEN" -H "Content-Type: application/json"
   http://127.0.0.1:24680/api/papers/p_m3k9x2abcd
 ```
 
-### 3.6 引用关联
+### 3.7 引用关联
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -330,7 +383,7 @@ curl -X POST -H "X-PaperWeave-Token: $TOKEN" -H "Content-Type: application/json"
 > Semantic Scholar 未认证限流约 1 req/s，仍使用独立串行节流与 429 指数退避；
 > 如需更高配额，设置环境变量 `PAPERWEAVE_S2_API_KEY=<你的 S2 API Key>` 后启动应用。
 
-### 3.7 图谱快照
+### 3.8 图谱快照
 
 ```bash
 curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
@@ -339,7 +392,7 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 返回 `{ nodes: [...论文...], edges: [{ id, from, to, source }] }`。
 渲染约定（与 GUI 一致）：选中某节点后——它引用的节点为蓝色、引用它的节点为橙色、互引为紫色、自身为黄色、其余为灰色。
 
-### 3.8 浏览器插件
+### 3.9 浏览器插件
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -351,8 +404,8 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 ## 4. 典型 Agent 工作流
 
 1. **建立论文库**：`import-path` 批量导入 → 对每篇 `auto-match` 建边 → `graph` 查看网络。
-2. **阅读助理**：`papers` 找目标 → `text` 按 `nextPage` 逐页阅读 → 对照批注、摘要与笔记 → 以论文 id、页码给出方法、结果与局限；用户希望保存时追加 `notes`。
-3. **关联与洞察**：`all-papers`、`all-links` 与 `graph` 看跨库脉络 → 对关键论文读取正文 → 区分明确引用与基于共同文献的推断，提出可验证的研究问题。
+2. **阅读助理**：`papers` 找目标 → `text` 按 `nextPage` 逐页阅读 → 对照批注、摘要与笔记 → 以论文 id、页码给出方法、结果与局限；单篇精读可按旧流程追加 `notes`，跨论文综述用 `create_note` 并以 `paperIds` 关联证据论文。
+3. **关联与洞察**：`all-papers`、`all-links` 与 `graph` 看跨库脉络 → 对关键论文读取正文 → 区分明确引用与基于共同文献的推断，提出可验证的研究问题；已有独立笔记用 `list_notes` / `get_note` 读取，更新时携带 `revision` 避免覆盖用户编辑。
 4. **兴趣高亮**：按用户主题选择少量原文 → `find-text` 核对上下文与页码 → 取得 `quads` 后再 `POST annotations`，不要臆造坐标；已存在的批注用单条 PATCH 修改。
 
 科研助理应先从用户问题、已有笔记、标签、评星和批注判断关注点。阅读报告把“论文实际报告的结果”和“基于多篇论文的推断”分开；引用关系始终按 `from` 引用了 `to` 解释。重要结论尽量给出论文 id、PDF 页码与简短原文依据；无法从扫描件提取正文时明确说明，不以摘要代替全文。比较论文时同时检查方法、数据集、指标和局限，再提出可验证的假设。保存总结时先读原笔记并追加，避免覆盖；推荐高亮应少而精，并核对检索结果的上下文与坐标。
@@ -363,7 +416,8 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 | --- | --- |
 | 400 | 请求体/参数缺失或非法 |
 | 401 | 缺少或错误的令牌 |
-| 404 | 论文/关联/接口不存在 |
+| 404 | 论文/笔记/关联/接口不存在 |
+| 409 | 笔记修订冲突，响应包含当前笔记，读取后再决定合并或覆盖 |
 | 422 | 业务条件不满足（如该 PDF 无参考文献段落） |
 | 502 | 外部失败（下载、Semantic Scholar 网络错误） |
 | 500 | 服务器内部错误 |
@@ -372,6 +426,12 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 
 | API 版本 | PaperWeave | 变更 |
 | --- | --- | --- |
+| 11（HTTP 不变） | 1.8.2 | GUI：修复打开论文并恢复阅读位置时根页面连带滚动导致的顶栏裁切；窗口菜单栏在创建时隐藏 |
+| 11（HTTP 不变） | 1.8.1 | GUI：笔记中心新增返回论文库的明确退出入口；Windows JSON 原子写入遇短暂文件锁时有限退避重试 |
+| 11 | 1.8.0 | 新增全局独立笔记、主笔记 `primaryNoteId` 兼容镜像、多论文关联与解除、最近删除／恢复、修订冲突 409；MCP 增至 43 个工具并新增全局笔记 Resources；GUI 新增笔记中心、双链反链、自动补全、即时预览与本地联想 |
+| 10（HTTP 不变） | 1.7.0 | GUI：分享菜单新增右侧批注栏渲染 PDF，保留可还原批注包；阅读器右侧常驻竖排分类与布局完善 |
+| 10（HTTP 不变） | 1.6.2 | 新增跨 Agent 安装引导与标准 Skill；GUI：阅读工具移至左侧栏，图例三行窄栏与 hover/focus 实心；低分辨率窗口与响应式布局完善 |
+| 10（HTTP 不变） | 1.6.1 | GUI：统一 macOS Vibrancy 毛玻璃视觉与全部下拉菜单；启动首屏并行加载优化；批注高亮与下划线并存及间距修复 |
 | 10（HTTP 不变） | 1.6.0 | GUI：Markdown 批注与下划线防重叠、可还原批注包、选中文字搜索；引用面板搜索与三种排序；时间线刻度对齐、图谱边界与质心修复、全节点搜索高亮；论文库全维度分区排序 |
 | 10 | 1.5.0 | 新增 PDF 逐页正文与原文定位、跨库论文/引用列表、已有论文直接入库、单条批注修改/删除；MCP 增至 35 个工具，增加科研助理握手指引、资源与洞察/兴趣高亮提示 |
 | 1 | 0.1.0 | 首个版本：论文库、导入、批注、笔记、引用关联、图谱 |
@@ -400,5 +460,5 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 | 9（HTTP 不变） | 1.4.0 | GUI：图谱节点支持星级与作者多维筛选、作者多选及详情栏点击筛选；时间线多选高亮全部引用路径；PDF 高亮菜单支持改色、批注和删除，文字批注在页边显示并用引线连接 |
 
 > **维护者注意**：新增/修改接口或数据字段时，必须同步更新本文件并递增 API 版本号；
-> 本文件位于源码仓库 `agents/AGENTS.md`，打包时随应用分发（安装版在 `resources/AGENTS.md`，
-> 便携版首次运行时自动复制到 exe 同目录，MCP Server `paperweave-mcp.js` 同样落盘）。
+> 本文件位于源码仓库 `agents/AGENTS.md`，打包时随应用分发（安装版在 `resources/AGENTS.md`）。
+> `BOOTSTRAP.md`、`SKILL.md` 与 MCP Server `paperweave-mcp.js` 同样进入 `resources/`，便携版首次运行时会尝试一起复制到 exe 同目录。

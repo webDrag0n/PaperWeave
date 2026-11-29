@@ -33,7 +33,27 @@ contextBridge.exposeInMainWorld('paperweave', {
   listAnnotations: (paperId) => ipcRenderer.invoke('ann:list', paperId),
   saveAnnotations: (paperId, anns) => ipcRenderer.invoke('ann:save', paperId, anns),
   exportAnnotationPackage: (paperId, anns) => ipcRenderer.invoke('ann:exportPackage', paperId, anns),
+  exportRenderedPdf: (paperId, bytes) => ipcRenderer.invoke('ann:exportRenderedPdf', paperId, bytes),
   importAnnotationPackage: () => ipcRenderer.invoke('ann:importPackage'),
+
+  listNotes: (options) => ipcRenderer.invoke('notes:list', options || {}),
+  getNote: (id) => ipcRenderer.invoke('notes:get', id),
+  createNote: (input) => ipcRenderer.invoke('notes:create', input || {}),
+  updateNote: async (id, patch) => {
+    const result = await ipcRenderer.invoke('notes:update', id, patch || {});
+    if (result && result.__noteError) {
+      const error = new Error(result.__noteError.message);
+      error.code = result.__noteError.code;
+      error.statusCode = result.__noteError.statusCode;
+      error.current = result.__noteError.current;
+      throw error;
+    }
+    return result;
+  },
+  linkNote: (id, paperId, primary) => ipcRenderer.invoke('notes:link', id, paperId, !!primary),
+  unlinkNote: (id, paperId) => ipcRenderer.invoke('notes:unlink', id, paperId),
+  deleteNote: (id, permanent) => ipcRenderer.invoke('notes:delete', id, !!permanent),
+  restoreNote: (id) => ipcRenderer.invoke('notes:restore', id),
 
   listLinks: () => ipcRenderer.invoke('links:list'),
   listAllLinks: () => ipcRenderer.invoke('links:listAll'),
@@ -79,6 +99,7 @@ contextBridge.exposeInMainWorld('paperweave', {
   // 自测钩子
   selftestReport: (report) => ipcRenderer.invoke('selftest:report', report),
   selftestSampleDir: () => ipcRenderer.invoke('selftest:sampleDir'),
+  selftestViewport: (width, height) => ipcRenderer.invoke('selftest:viewport', width, height),
   selftestShot: (name) => ipcRenderer.invoke('selftest:shot', name),
   selftestMakeVariant: (name) => ipcRenderer.invoke('selftest:makeVariant', name),
 });

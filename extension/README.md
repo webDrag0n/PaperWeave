@@ -15,7 +15,7 @@ GET /api/libraries → 用户选择目标论文库
 POST /api/papers/import-web（携带令牌和 libraryId）
 ```
 
-桌面端接口（`main/agent-api.js`，API v8 起）：
+桌面端接口（`main/agent-api.js`，插件所需能力自 API v8 起，当前契约见 API v11）：
 
 | 接口 | 说明 |
 | --- | --- |

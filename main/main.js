@@ -60,15 +60,19 @@ function portableExeDir() {
   return process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
 }
 
-// 把 Agent 配套文件（AGENTS.md、MCP Server）放到 exe 同目录
-// （便携版即用户要求的"同文件夹"），失败静默（如 Program Files 无写权限）
+// 把 Agent 配套文件放到 exe 同目录，失败静默（如 Program Files 无写权限）
 function placeAgentsDoc() {
-  const files = ['AGENTS.md', 'paperweave-mcp.js'];
-  for (const name of files) {
+  const files = [
+    { name: 'AGENTS.md', source: path.join('agents', 'AGENTS.md') },
+    { name: 'BOOTSTRAP.md', source: path.join('agents', 'BOOTSTRAP.md') },
+    { name: 'SKILL.md', source: path.join('.agents', 'skills', 'paperweave', 'SKILL.md') },
+    { name: 'paperweave-mcp.js', source: path.join('mcp', 'paperweave-mcp.js') },
+  ];
+  for (const { name, source } of files) {
     try {
       const src = app.isPackaged
         ? path.join(process.resourcesPath, name)
-        : path.join(app.getAppPath(), name === 'AGENTS.md' ? path.join('agents', name) : path.join('mcp', name));
+        : path.join(app.getAppPath(), source);
       if (!fs.existsSync(src)) continue;
       const dest = path.join(portableExeDir(), name);
       if (path.normalize(src) !== path.normalize(dest)) fs.copyFileSync(src, dest);
@@ -236,6 +240,25 @@ function registerIpc() {
       return { ok: true, path: r.filePath, annotationCount: pkg.annotations.length };
     } catch (err) { return { ok: false, error: err.message }; }
   });
+  ipcMain.handle('ann:exportRenderedPdf', async (e, paperId, bytes) => {
+    try {
+      const paper = store.getPaper(paperId);
+      if (!paper) return { ok: false, error: '论文不存在' };
+      const pdf = Buffer.from(bytes);
+      if (pdf.length < 5 || pdf.subarray(0, 5).toString('latin1') !== '%PDF-') return { ok: false, error: '渲染结果不是有效的 PDF' };
+      const r = SELFTEST
+        ? { filePath: path.join(process.env.PAPERWEAVE_SHOT_DIR || app.getPath('temp'), 'rendered-selftest.pdf') }
+        : await dialog.showSaveDialog(mainWindow, {
+          title: '导出渲染 PDF',
+          defaultPath: (paper.title || 'paper').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) + '-批注.pdf',
+          filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+        });
+      if (r.canceled || !r.filePath) return { canceled: true };
+      if (SELFTEST) fs.mkdirSync(path.dirname(r.filePath), { recursive: true });
+      fs.writeFileSync(r.filePath, pdf);
+      return { ok: true, path: r.filePath };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
   ipcMain.handle('ann:importPackage', async () => {
     const r = await dialog.showOpenDialog(mainWindow, {
       title: '导入 PaperWeave 批注包',
@@ -246,6 +269,20 @@ function registerIpc() {
     try { return await service.importAnnotationPackageBuffer(fs.readFileSync(r.filePaths[0])); }
     catch (err) { return { ok: false, error: err.message }; }
   });
+
+  ipcMain.handle('notes:list', (e, options) => store.listNotes(options || {}));
+  ipcMain.handle('notes:get', (e, id) => store.getNote(id));
+  ipcMain.handle('notes:create', (e, input) => store.createNote(input || {}));
+  ipcMain.handle('notes:update', (e, id, patch) => {
+    try { return store.updateNote(id, patch || {}); }
+    catch (error) {
+      return { __noteError: { message: error.message, code: error.code || '', statusCode: error.statusCode || 400, current: error.current || null } };
+    }
+  });
+  ipcMain.handle('notes:link', (e, id, paperId, primary) => store.linkNote(id, paperId, !!primary));
+  ipcMain.handle('notes:unlink', (e, id, paperId) => store.unlinkNote(id, paperId));
+  ipcMain.handle('notes:delete', (e, id, permanent) => store.deleteNote(id, !!permanent));
+  ipcMain.handle('notes:restore', (e, id) => store.restoreNote(id));
 
   ipcMain.handle('links:list', () => store.listLinks());
   ipcMain.handle('links:listAll', () => store.listAllLinks());
@@ -282,12 +319,15 @@ function registerIpc() {
 }
 
 function createWindow() {
+  const { screen } = require('electron');
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 960,
-    minHeight: 620,
+    width: Math.max(640, Math.min(1440, Math.floor(workArea.width * .92))),
+    height: Math.max(480, Math.min(920, Math.floor(workArea.height * .92))),
+    minWidth: 640,
+    minHeight: 480,
     show: !HEADLESS,
+    autoHideMenuBar: true,
     title: 'PaperWeave',
     backgroundColor: '#16181d',
     webPreferences: {
@@ -298,7 +338,6 @@ function createWindow() {
       webSecurity: true,
     },
   });
-  mainWindow.setMenuBarVisibility(false);
   mainWindow.loadURL('app://paperweave/renderer/index.html' + (SELFTEST ? '?selftest=1' : ''));
   if (SELFTEST) {
     mainWindow.webContents.on('console-message', (e, level, msg) => console.log('[renderer]', msg));
@@ -371,6 +410,17 @@ if (SELFTEST) {
     return true;
   });
   ipcMain.handle('selftest:sampleDir', () => process.env.PAPERWEAVE_SAMPLE_DIR || null);
+  ipcMain.handle('selftest:viewport', (e, width, height) => {
+    const w = Math.max(320, Math.min(3840, Math.round(Number(width) || 0)));
+    const h = Math.max(240, Math.min(2160, Math.round(Number(height) || 0)));
+    mainWindow.setContentSize(w, h);
+    return {
+      width: w,
+      height: h,
+      menuBarAutoHide: mainWindow.autoHideMenuBar,
+      menuBarVisible: mainWindow.menuBarVisible,
+    };
+  });
   // 自测辅助：复制样例 PDF 并追加注释字节（内容 hash 不同但提取的 DOI 相同），用于导入冲突用例
   ipcMain.handle('selftest:makeVariant', (e, name) => {
     try {

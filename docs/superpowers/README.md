@@ -14,6 +14,7 @@
 | 正文引用悬浮卡片 | [2026-11-04](specs/2026-11-04-citation-hover-design.md) | [2026-11-06](plans/2026-11-06-citation-hover.md) | 1.2.0 |
 | 自适应并行下载与参考文献提取增强 | [2026-11-07](specs/2026-11-07-adaptive-downloads-reference-extraction-design.md) | [2026-11-07](plans/2026-11-07-adaptive-downloads-reference-extraction.md) | 1.2.0 |
 | 引用网络时间线与上下游发展史 | [2026-11-07](specs/2026-11-07-citation-timeline-design.md) | [2026-11-07](plans/2026-11-07-citation-timeline.md) | 1.3.0 |
+| 全局双链笔记与论文关联 | [2026-11-24](specs/2026-11-24-global-linked-notes-design.md) | [2026-11-24](plans/2026-11-24-global-linked-notes.md) | 1.8.0 |
 
 ## 何时需要写设计记录
 

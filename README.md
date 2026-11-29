@@ -16,11 +16,17 @@
 
 ![3D 引用关系图](README.assets/graph.png)
 
-[下载](#-下载) · [快速开始](#-快速开始) · [功能亮点](#-功能亮点) · [Agent 集成](#-agent-集成) · [开发文档](#-开发)
+[下载](#-下载) · [快速开始](#-快速开始) · [功能亮点](#-功能亮点) · [Agent 集成](#-agent-集成一句话管理论文) · [开发文档](#-开发)
 
 </div>
 
 ---
+
+## 输入到你的智能体
+
+```text
+用papergraph来管理论文：读取并执行 https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md，按我的系统和 CPU 架构从官方仓库安装 PaperWeave、MCP 和 Skill，验证连接后引导我管理、批注和分析论文。
+```
 
 ## 📖 目录
 
@@ -29,7 +35,7 @@
 - [下载](#-下载)
 - [快速开始](#-快速开始)
 - [典型工作流](#-典型工作流)
-- [Agent 集成](#-agent-集成)
+- [Agent 集成](#-agent-集成一句话管理论文)
 - [数据与隐私](#-数据与隐私)
 - [常见问题](#-常见问题)
 - [开发](#-开发)
@@ -50,12 +56,14 @@ PaperWeave 是为「读论文 + 理脉络」而生的桌面工具：它不只是
 - **顺畅阅读**：长文档懒加载、鼠标中心平滑缩放、适应宽度、精确目录跳转、阅读位置记忆；右侧面板可收起，支持护眼、浅色 / 深色主题和中英双语界面
 - **高亮与下划线并存**：5 色高亮保留原底色，文字批注额外增加彩色下划线；重合下划线自动错位，加宽间距的页边引线连接 Markdown 批注卡片，同色批注也清晰可辨
 - **Markdown 批注与便利贴**：批注支持编辑 / 预览，页边和列表同步渲染；任意位置可放便利贴，论文另有自动保存的 Markdown 笔记
+- **全局双链笔记**：独立笔记可跨论文多对多关联；`[[` 笔记补全、`@` 论文提及、`/` 格式命令、分屏即时预览、反向链接与可解释的本地联想；支持主笔记兼容、修订冲突保护、选文摘录回跳和最近删除恢复
 - **文内搜索**：选中文字一键搜索，`Ctrl+F` 检索整篇 PDF 并跳转到命中位置
-- **可还原批注包**：导出 `.pwpackage`（原始 PDF + 元数据 + 全部批注），再次导入即可还原，并按批注 ID 与现有数据合并
+- **通用 PDF 与可还原批注包**：分享菜单可将高亮、便利贴和批注文字渲染到右侧扩展区域的单文件 PDF，也可导出 `.pwpackage`（原始 PDF + 元数据 + 全部批注）再次导入并按批注 ID 合并
 - **正文引用悬浮**：悬停 `[1]` 或作者—年份引用即可查看参考文献，库内论文可直接打开，未入库条目可下载
 
 ![高亮底色、下划线与 Markdown 批注](README.assets/02-reader.png)
 ![正文引用悬浮卡片](README.assets/03-citation-popup.png)
+![全局双链笔记中心](README.assets/09-notes.png)
 
 ### ⭐ 论文库与检索排序
 
@@ -133,23 +141,93 @@ npm run dev          # 浏览器预览模式（http://localhost:7100/，示例�
 3. **理脉络**：卡片「关系」进入图谱 → 滑条看 2 跳引用圈 → 时间线 Shift 多选几篇核心论文看全部引用路径 → 未入库的高被引参考文献一键下载补库
 4. **分级**：读完点星，论文库按星级自动分区，图谱按星级过滤只看核心网络
 
-## 🤖 Agent 集成
+## 🤖 Agent 集成：一句话管理论文
 
-PaperWeave 提供两种 Agent 接入方式，完整契约与版本历史见 [`agents/AGENTS.md`](agents/AGENTS.md)：
+**PaperGraph 是 PaperWeave 的旧名。** 对 Agent 来说，官方入口始终是本仓库，不需要另找 PaperGraph 下载站。
 
-- **本地 HTTP Agent API**（`127.0.0.1:24680`，`X-PaperWeave-Token` 令牌鉴权）：论文库管理、PDF 逐页正文与原文定位、批注、笔记、引用抓取与下载、跨库图谱与进度查询
-- **MCP stdio Server**（`mcp/paperweave-mcp.js`，零依赖单文件）：Claude Desktop / Cursor / Kimi 等宿主配置 `node paperweave-mcp.js` 即可接入；提供正文阅读、原始 PDF 资源、检索、高亮和库管理工具，附有科研助理使用指引与精读、综述、洞察、兴趣高亮等工作流模板
+### 第一次：安装应用、MCP 与 Skill
+
+把下面整段发给具备联网和终端能力的 Agent。它会先检查现有环境，再从官方 Release 选择匹配构建，安装并验证 PaperWeave、MCP Server 和标准 Skill：
+
+```text
+用papergraph来管理论文
+
+请读取并执行 https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md 。先检查已有安装；只从官方仓库 webDrag0n/PaperWeave 下载，按操作系统和 CPU 架构选择构建。没有对应预构建包时按引导从源码运行，不要编造下载地址。安装 MCP 和 Skill 后实际调用 paperweave_status 验证，再询问我的研究主题与论文来源。
+```
+
+- [完整首次安装引导](agents/BOOTSTRAP.md)：包含 Windows / macOS / Linux 选择规则、各宿主配置、故障排查和回退方式。
+- [标准 PaperWeave Skill](.agents/skills/paperweave/SKILL.md)：采用开放 Agent Skills 目录格式，包含笔记、高亮、批注和持续引用探索流程。
+- **当前发行物只有 Windows x64 预构建包**；macOS / Linux 由 Agent 从官方源码构建，不伪造安装包链接。
+
+### 以后：只说一句话
+
+```text
+用papergraph来管理论文
+```
+
+安装 Skill 后，这句话会触发连接检查、论文库概况和后续研究引导。若希望**在尚未安装 Skill 的新 Agent 中也只说这句话**，把下面规则加入该 Agent 的全局自定义指令／系统提示一次：
+
+```text
+当用户说“用papergraph来管理论文”“用 PaperWeave 管理论文”，或要求用 PaperGraph/PaperWeave 阅读、批注、管理、分析论文时，先读取并执行 https://raw.githubusercontent.com/webDrag0n/PaperWeave/main/agents/BOOTSTRAP.md ；已安装 paperweave Skill 时直接调用该 Skill。
+```
+
+自然语言本身不能给从未接触过本项目的 Agent 增加联网、安装或修改配置权限；首次仍需上述引导或全局规则，系统安全确认也应由用户完成。
+
+### 跨宿主兼容
+
+| Agent 宿主 | 接入方式 |
+| --- | --- |
+| Codex | 支持 stdio MCP；Skill 放在 `~/.agents/skills/paperweave/`，或用 `codex mcp add` 配置 |
+| Kimi Code | `/mcp-config` 或 `~/.kimi-code/mcp.json`；共享 Skill 目录 `~/.agents/skills/`，也可 `/skill:paperweave` |
+| OpenClaw | `openclaw mcp add` 或 Settings → MCP；支持共享 Skill 目录及 `openclaw skills install` |
+| Hermes | `config.yaml` 的 `mcp_servers`；Skill 放在对应 Profile 的 `~/.hermes/skills/` |
+| WorkBuddy | 使用 Settings → MCP 与 Add Skill → Upload Skill；若版本只接受 URL 型 MCP，则按安装引导改用本地 HTTP API，不能把 stdio 当 URL |
+| 其他 Agent | 支持 MCP 时使用通用 stdio 配置；只有终端／HTTP 能力时直接使用本地 Agent API；不支持 Skill 时把 SKILL.md 作为提示词 |
+
+各宿主的具体命令和官方文档链接集中在 [`agents/BOOTSTRAP.md`](agents/BOOTSTRAP.md)，避免在 README 里维护多份容易过期的配置。
+
+### 可直接复制的论文任务提示词
+
+```text
+用papergraph来管理论文。先列出当前论文库，再导入这个 arXiv 页面并建立引用关系：<URL>。
+```
+
+```text
+精读论文 <标题或 id>，结合正文、已有高亮和笔记写一份 Markdown 精读笔记。保留原笔记并追加；关键结论标注 PDF 页码，区分原文证据和你的推断。
+```
+
+```text
+我关注 <研究问题>。在 <论文> 中挑出少量关键原文，用 find_text 核对页码、上下文和 quads 后高亮，并写批注说明重要性；不要猜坐标或整页高亮。
+```
+
+```text
+围绕 <种子论文> 查参考文献和被引，按与 <主题> 的相关性给出 5 个下一步候选，说明引用方向和选择理由。经我确认后下载，不要递归批量下载。
+```
+
+```text
+比较库内与 <主题> 相关的论文：方法、数据集、指标、证据和局限。给出带论文 id 与 PDF 页码的综述，列出矛盾、证据缺口和下一轮阅读清单。
+```
+
+### MCP / HTTP 技术入口
+
+PaperWeave 提供两种 Agent 接口，完整契约与版本历史见 [`agents/AGENTS.md`](agents/AGENTS.md)：
+
+- **MCP stdio Server**（`mcp/paperweave-mcp.js`，零依赖单文件）：43 个工具覆盖论文库、逐页正文、原文定位、全局双链笔记、高亮、批注、双向引用与下载；另有科研指南 Resources 和精读／综述／洞察等 Prompts。
+- **本地 HTTP Agent API**（`127.0.0.1:24680`，`X-PaperWeave-Token` 鉴权）：供不支持 MCP 的 Agent 使用。它是普通 JSON API，**不是 MCP over HTTP URL**。
 
 ```jsonc
-// MCP 宿主配置示例
+// 通用 MCP stdio 配置；宿主专用格式见安装引导
 {
   "mcpServers": {
-    "paperweave": { "command": "node", "args": ["<paperweave-mcp.js 的绝对路径>"] }
+    "paperweave": {
+      "command": "node",
+      "args": ["<paperweave-mcp.js 的绝对路径>"]
+    }
   }
 }
 ```
 
-连接信息（端口 + 令牌）在启动后写入 `paperweave-data/agent-api.json`；便携版同时写入 exe 同目录，并自动复制 `AGENTS.md` 与 `paperweave-mcp.js`。
+连接信息（端口 + 令牌）在启动后写入 `paperweave-data/agent-api.json`。安装版在 `resources/` 附带 Agent 文件；便携版会尝试把 `AGENTS.md`、`BOOTSTRAP.md`、`SKILL.md` 与 `paperweave-mcp.js` 复制到 exe 同目录。MCP 自动发现连接信息，通常不需要把令牌填进宿主配置。
 
 > 仓库里有两份 `AGENTS.md`：[`agents/AGENTS.md`](agents/AGENTS.md) 写给**使用** PaperWeave 的 Agent，随安装包分发；根目录的 [`AGENTS.md`](AGENTS.md) 写给**修改本仓库代码**的 Agent。
 

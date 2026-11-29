@@ -3,6 +3,8 @@
 本文件是给在本仓库中**修改代码**的 coding agent 的工作规则。人类贡献者请看 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 > 不要与 [`agents/AGENTS.md`](agents/AGENTS.md) 混淆。那份文件是 PaperWeave 对外的 Agent 接口契约（HTTP API 与 MCP 工具），随安装包分发给最终用户；它是产品的一部分，修改它等同于修改接口文档。
+>
+> **使用产品而不是修改代码时**：如果用户说“用papergraph来管理论文”，或要求用 PaperGraph / PaperWeave 管理、阅读、批注和分析论文，改用 [`agents/BOOTSTRAP.md`](agents/BOOTSTRAP.md) 完成首次接入，并按 [`.agents/skills/paperweave/SKILL.md`](.agents/skills/paperweave/SKILL.md) 执行科研工作流，不要套用本文件的代码修改规则。
 
 ## 项目是什么
 
@@ -27,7 +29,8 @@ renderer/    界面（ES Module）：app.js 控制器，bridge.js 桥接与网�
 shared/      主进程与渲染进程共用的 ES Module
 mcp/         MCP stdio Server，零依赖单文件
 extension/   浏览器插件（Manifest V3）
-agents/      对外 Agent 接口契约
+agents/      对外 Agent 接口契约与跨宿主安装引导
+.agents/skills/paperweave/  对外标准 Agent Skill（论文管理与科研工作流）
 vendor/      pdf.js 与 three.js 发行文件，勿手改
 tools/       测试运行器、开发服务器、打包脚本
 docs/        开发文档、设计记录、发布说明
@@ -40,6 +43,9 @@ npm install
 npm start              # 桌面应用
 npm run dev            # 浏览器预览 http://127.0.0.1:7100/
 npm test               # 快速回归，不启动 Electron，每次改动后必跑
+npm run agentdoctest   # 跨 Agent 引导、Skill 与打包分发内容
+npm run notest         # 全局笔记迁移、关联、冲突、内链与联想
+npm run pdfexporttest  # 渲染 PDF 文件结构与无效输入
 npm run apitest        # Agent HTTP API，无窗口 Electron
 npm run mcptest        # MCP Server，无窗口 Electron
 npm run selftest       # 界面端到端，会弹出窗口并抢占焦点

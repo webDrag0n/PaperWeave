@@ -1,4 +1,4 @@
-// PaperWeave 自测运行器：隐藏窗口启动 Electron，跑完整用户场景
+// PaperWeave 自测运行器：显示窗口启动 Electron，跑完整用户场景
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -26,9 +26,9 @@ child.stderr.on('data', d => process.stderr.write(d));
 
 const killer = setTimeout(() => {
   console.error('SELFTEST TIMEOUT');
-  child.kill();
-  process.exit(2);
-}, 150000);
+  try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (_) {}
+  setTimeout(() => process.exit(2), 500);
+}, 420000);
 
 child.on('close', (code) => {
   clearTimeout(killer);

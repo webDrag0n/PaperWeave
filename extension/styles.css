@@ -1,17 +1,26 @@
-/* PaperWeave Connector：与桌面端统一的深色学术风 */
+/* PaperWeave Connector：与桌面端统一的 macOS Vibrancy 深色视觉 */
 :root {
-  --bg: #16181d;
-  --bg2: #1d2027;
-  --bg3: #242832;
-  --bg-hover: #2c313b;
-  --line: #2e3340;
-  --text: #e6e8ee;
-  --text-dim: #9aa0ae;
-  --accent: #4aa3ff;
-  --accent2: #ff7a4a;
-  --danger: #ff5a5a;
-  --ok: #7bf1a8;
-  --radius: 10px;
+  color-scheme: dark;
+  --bg: #0c0e13;
+  --bg2: #17191f;
+  --bg3: #22252d;
+  --bg-hover: #2b2e37;
+  --line: rgba(255, 255, 255, .09);
+  --line-strong: rgba(255, 255, 255, .16);
+  --text: #f5f5f7;
+  --text-dim: #a1a1aa;
+  --accent: #7aa7ff;
+  --accent-strong: #0a84ff;
+  --accent2: #64d2ff;
+  --on-accent: #ffffff;
+  --danger: #ff6961;
+  --ok: #30d158;
+  --radius: 14px;
+  --glass: rgba(28, 30, 38, .62);
+  --glass-highlight: rgba(255, 255, 255, .1);
+  --field: rgba(255, 255, 255, .055);
+  --shadow-pop: 0 20px 56px rgba(0, 0, 0, .42);
+  --vibrancy: blur(28px) saturate(180%);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -124,3 +133,129 @@ button { font-family: inherit; }
 .library-picker select:focus { border-color: var(--accent); }
 #errorView .btn { display: block; margin: 12px auto 6px; }
 #errorView .link-btn { display: block; margin: 8px auto; }
+
+/* Material + Glass 统一视觉层 */
+body {
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  background:
+    radial-gradient(300px 220px at 0 0, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
+    var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.btn {
+  min-height: 36px;
+  padding: 8px 15px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: var(--field);
+  font-weight: 550;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+.btn:hover { border-color: transparent; background: color-mix(in srgb, var(--accent) 12%, var(--field)); transform: none; }
+.btn:active { transform: scale(.98); }
+.btn-primary { background: var(--accent-strong); border-color: transparent; color: var(--on-accent); font-weight: 650; }
+.btn-primary:hover { background: color-mix(in srgb, var(--accent-strong) 88%, white); color: var(--on-accent); filter: none; }
+.pw-header {
+  padding: 12px 14px;
+  background: var(--glass);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+.pw-logo { width: 24px; height: 24px; border-radius: 7px; }
+.pw-brand { font-weight: 650; letter-spacing: -.01em; }
+.popup main { padding: 16px; }
+.paper-card, .help {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--glass);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .025);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.paper-card { padding: 14px; }
+.paper-title { font-weight: 600; }
+.kind-badge {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.result {
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ok) 8%, var(--glass));
+}
+.result.err { border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, var(--glass)); }
+.pw-footer { padding: 10px 14px; background: var(--glass); border-top: 1px solid var(--line); }
+.options { max-width: 600px; padding: 36px 24px; }
+.options h1 { font-size: 21px; letter-spacing: -.02em; }
+.field label { margin-bottom: 7px; font-weight: 550; }
+.field input, .library-picker select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.field input:focus, .library-picker select:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.help { padding: 16px; }
+.progress-track { height: 5px; background: var(--field); }
+.progress-fill { background: var(--accent-strong); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+
+/* macOS Vibrancy 精细材质 */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  background:
+    radial-gradient(320px 240px at 0 0, color-mix(in srgb, var(--accent) 15%, transparent), transparent 74%),
+    var(--bg);
+  letter-spacing: -.003em;
+}
+.pw-header, .pw-footer {
+  background: linear-gradient(180deg, var(--glass-highlight), transparent 48px), var(--glass);
+  backdrop-filter: var(--vibrancy);
+  -webkit-backdrop-filter: var(--vibrancy);
+}
+.paper-card, .help {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--glass-highlight) 34%, transparent), transparent 100px), var(--glass);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 34%, transparent), 0 8px 24px rgba(0, 0, 0, .12);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+}
+.btn-primary {
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 2px 7px color-mix(in srgb, var(--accent-strong) 22%, transparent);
+}
+.btn-primary:hover { color: #fff; }
+.paper-title { font-weight: 600; letter-spacing: -.01em; }
+
+
+/* 论文库下拉与桌面端共用触发器样式 */
+.library-picker select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 38px;
+  padding: 8px 34px 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%237f8794' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-highlight) 22%, transparent);
+  line-height: 20px;
+  cursor: pointer;
+}
+.library-picker select:hover { border-color: var(--line-strong); background-color: color-mix(in srgb, var(--accent) 5%, var(--field)); }
+.library-picker select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+.library-picker select option { background: var(--bg2); color: var(--text); }

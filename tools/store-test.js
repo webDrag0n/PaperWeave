@@ -50,6 +50,22 @@ try {
   assert.ok(fs.existsSync(path.join(sourceDir, 'papers.json')), '原数据目录保留');
   console.log('PASS 数据目录复制、重启读取与禁止覆盖');
 
+  const originalRename = fs.renameSync;
+  let transientFailures = 0;
+  fs.renameSync = (from, to) => {
+    if (transientFailures < 2) {
+      transientFailures++;
+      const error = new Error('模拟 Windows 短暂文件锁');
+      error.code = 'EPERM';
+      throw error;
+    }
+    return originalRename(from, to);
+  };
+  try { copied.saveMeta(); }
+  finally { fs.renameSync = originalRename; }
+  assert.equal(transientFailures, 2, '短暂 EPERM 后应继续完成原子写入');
+  console.log('PASS 原子写入遇 Windows 短暂文件锁会退避重试');
+
   const pdfDir = path.join(root, 'new-pdfs');
   copied.useLibraryDir(pdfDir);
   assert.equal(copied.libraryDir, pdfDir);

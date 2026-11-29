@@ -11,6 +11,7 @@
 | 理解代码结构与设计取舍 | [架构与设计](architecture.md) |
 | 运行或编写测试 | [测试](testing.md) |
 | 发布新版本 | [发布流程](releasing.md) |
+| 首次让 agent 安装并接入 PaperWeave | [`agents/BOOTSTRAP.md`](../agents/BOOTSTRAP.md) 与 [标准 Skill](../.agents/skills/paperweave/SKILL.md) |
 | 让 agent 操作论文库（HTTP API / MCP） | [`agents/AGENTS.md`](../agents/AGENTS.md) |
 | 以 coding agent 身份参与开发 | 根目录 [`AGENTS.md`](../AGENTS.md) |
 | 使用或修改浏览器插件 | [`extension/README.md`](../extension/README.md) |
@@ -27,6 +28,8 @@
 | `README.md` / `README.en.md` | 产品定位、功能、安装、使用、常见问题、路线图 | 用户可见的功能或安装方式变化。两个文件必须同步修改 |
 | `AGENTS.md`（根目录） | coding agent 的工作规则：命令、约束、联动清单 | 开发约定或目录结构变化 |
 | `agents/AGENTS.md` | Agent 接口契约：HTTP API、MCP 工具、数据模型、API 版本史。**随安装包分发给最终用户** | 任何接口、字段、行为语义变化 |
+| `agents/BOOTSTRAP.md` | 跨宿主首次安装、Release 选择、MCP／Skill 配置与验证。**随安装包分发** | 安装方式、宿主配置或发行物变化 |
+| `.agents/skills/paperweave/SKILL.md` | 开放标准 Skill：一句话触发、论文管理、笔记、高亮批注、引用探索。**随安装包分发** | Agent 工作流或相关工具语义变化 |
 | `CONTRIBUTING.md` | 贡献流程、提交与 PR 要求 | 协作流程变化 |
 | `SECURITY.md` | 漏洞报告渠道、安全模型、敏感代码范围 | 鉴权、配对、网络暴露面变化 |
 | `CHANGELOG.md` | 每个版本的变更摘要 | 每个合并的 PR 在「未发布」中追加一行 |

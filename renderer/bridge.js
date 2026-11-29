@@ -1,5 +1,5 @@
 // PaperWeave 桥接层：Electron 下走 IPC，浏览器预览下走 localStorage + IndexedDB
-// 0.8.0 多论文库：全局论文注册表 + 每库 paperIds/links，内容 hash / DOI / 标题冲突检测
+// 多论文库：全局论文注册表 + 每库 paperIds/links + 全局笔记，内容 hash / DOI / 标题冲突检测
 import { extractPdfInfoWeb } from './pdfmeta.js';
 import { AdaptiveScheduler } from '../shared/adaptive-scheduler.mjs';
 
@@ -7,6 +7,119 @@ function uid(p = 'p_') { return p + Date.now().toString(36) + Math.random().toSt
 
 /* ---------------- Web 模式存储 ---------------- */
 const LS_KEY = 'paperweave_data_v1';
+
+function webNoteTitle(paper) { return String(paper && paper.title || '未命名论文') + ' · 阅读笔记'; }
+
+function reconcileWebNotes(raw) {
+  let changed = false;
+  if (!Array.isArray(raw.notes)) { raw.notes = []; changed = true; }
+  const paperIds = new Set(raw.papers.map(p => p.id));
+  const seen = new Set();
+  raw.notes = raw.notes.filter(note => {
+    const valid = note && typeof note.id === 'string' && note.id && !seen.has(note.id);
+    if (valid) seen.add(note.id);
+    else changed = true;
+    return valid;
+  });
+  for (const note of raw.notes) {
+    if (typeof note.title !== 'string') { note.title = '无标题笔记'; changed = true; }
+    if (typeof note.content !== 'string') { note.content = ''; changed = true; }
+    if (!Array.isArray(note.paperIds)) { note.paperIds = []; changed = true; }
+    const ids = [...new Set(note.paperIds.filter(id => paperIds.has(id)))];
+    if (ids.length !== note.paperIds.length) changed = true;
+    note.paperIds = ids;
+    if (!Array.isArray(note.tags)) { note.tags = []; changed = true; }
+    if (!Number.isInteger(note.revision) || note.revision < 1) { note.revision = 1; changed = true; }
+    if (!Number.isFinite(note.createdAt)) { note.createdAt = Date.now(); changed = true; }
+    if (!Number.isFinite(note.updatedAt)) { note.updatedAt = note.createdAt; changed = true; }
+    if (!Number.isFinite(note.deletedAt)) { note.deletedAt = null; changed = true; }
+  }
+  for (const paper of raw.papers) {
+    if (typeof paper.primaryNoteId !== 'string') { paper.primaryNoteId = null; changed = true; }
+    let primary = paper.primaryNoteId ? raw.notes.find(note => note.id === paper.primaryNoteId) : null;
+    if (!primary && typeof paper.notes === 'string' && paper.notes) {
+      let id = paper.primaryNoteId || 'n_' + paper.id;
+      if (raw.notes.some(note => note.id === id && note.deletedAt)) id = uid('n_' + paper.id + '_');
+      primary = raw.notes.find(note => note.id === id);
+      if (!primary) {
+        primary = { id, title: webNoteTitle(paper), content: paper.notes, paperIds: [paper.id], tags: [], revision: 1, createdAt: paper.addedAt || Date.now(), updatedAt: paper.updatedAt || Date.now(), deletedAt: null };
+        raw.notes.push(primary);
+      }
+      paper.primaryNoteId = primary.id;
+      changed = true;
+    }
+    if (primary) {
+      if (!primary.paperIds.includes(paper.id)) { primary.paperIds.push(paper.id); changed = true; }
+      const mirror = primary.deletedAt ? '' : primary.content;
+      if (paper.notes !== mirror) { paper.notes = mirror; changed = true; }
+    } else if (paper.primaryNoteId) { paper.primaryNoteId = null; changed = true; }
+    if (typeof paper.notes !== 'string') { paper.notes = ''; changed = true; }
+  }
+  return changed;
+}
+
+function ensureWebPrimary(data, paper, content) {
+  let note = paper.primaryNoteId ? data.notes.find(item => item.id === paper.primaryNoteId) : null;
+  if (note && note.deletedAt) note = null;
+  const now = Date.now();
+  if (!note) {
+    note = { id: uid('n_'), title: webNoteTitle(paper), content: '', paperIds: [], tags: [], revision: 1, createdAt: now, updatedAt: now, deletedAt: null };
+    data.notes.push(note);
+  }
+  if (!note.paperIds.includes(paper.id)) note.paperIds.push(paper.id);
+  if (typeof content === 'string' && note.content !== content) {
+    note.content = content;
+    note.updatedAt = now;
+    note.revision++;
+  }
+  paper.primaryNoteId = note.id;
+  paper.notes = note.content;
+  return note;
+}
+
+function syncWebPrimary(data, note) {
+  for (const paper of data.papers) {
+    if (paper.primaryNoteId !== note.id) continue;
+    paper.notes = note.deletedAt ? '' : note.content;
+    paper.updatedAt = Date.now();
+  }
+}
+
+function cleanupWebNotes(data, paperId) {
+  const paper = data.papers.find(item => item.id === paperId);
+  const now = Date.now();
+  for (const note of data.notes) {
+    const associated = note.paperIds.includes(paperId);
+    const primary = paper && paper.primaryNoteId === note.id;
+    if (!associated && !primary) continue;
+    note.paperIds = note.paperIds.filter(id => id !== paperId);
+    if (primary && !note.paperIds.length) note.deletedAt = now;
+    note.updatedAt = now;
+    note.revision++;
+  }
+}
+
+function validateWebNotePatch(data, patch) {
+  const out = {};
+  if ('title' in patch) {
+    if (typeof patch.title !== 'string' || patch.title.length > 500) throw new Error('笔记标题须为不超过 500 字符的字符串');
+    out.title = patch.title.trim() || '无标题笔记';
+  }
+  if ('content' in patch) {
+    if (typeof patch.content !== 'string' || patch.content.length > 2000000) throw new Error('笔记正文须为不超过 200 万字符的字符串');
+    out.content = patch.content;
+  }
+  if ('tags' in patch) {
+    if (!Array.isArray(patch.tags) || patch.tags.length > 50 || patch.tags.some(tag => typeof tag !== 'string' || tag.length > 50)) throw new Error('笔记标签最多 50 个，每个不超过 50 字符');
+    out.tags = [...new Set(patch.tags.map(tag => tag.trim()).filter(Boolean))];
+  }
+  if ('paperIds' in patch) {
+    if (!Array.isArray(patch.paperIds) || patch.paperIds.some(id => typeof id !== 'string' || !data.papers.some(paper => paper.id === id))) throw new Error('paperIds 包含不存在的论文');
+    out.paperIds = [...new Set(patch.paperIds)];
+  }
+  return out;
+}
+
 let webProgressCb = null;
 let webImportProgressCb = null;
 const webDownloadScheduler = new AdaptiveScheduler();
@@ -26,7 +139,8 @@ function loadData() {
         if (typeof p.rating !== 'number') p.rating = 1;
         if (!Array.isArray(p.externalRefs)) p.externalRefs = [];
       }
-      return { papers: raw.papers, libraries: raw.libraries, currentLibraryId: raw.currentLibraryId, annotations: raw.annotations || {} };
+      if (reconcileWebNotes(raw)) localStorage.setItem(LS_KEY, JSON.stringify(raw));
+      return { papers: raw.papers, libraries: raw.libraries, currentLibraryId: raw.currentLibraryId, annotations: raw.annotations || {}, notes: raw.notes };
     }
   } catch (_) {}
   return {
@@ -34,6 +148,7 @@ function loadData() {
     libraries: [{ id: 'lib_default', name: 'New Weave', desc: '', icon: '', pinned: false, paperIds: [], links: [], createdAt: Date.now() }],
     currentLibraryId: 'lib_default',
     annotations: {},
+    notes: [],
   };
 }
 function saveData(d) { localStorage.setItem(LS_KEY, JSON.stringify(d)); }
@@ -195,6 +310,7 @@ const webBridge = {
       lib.links = lib.links.filter(l => l.from !== id && l.to !== id);
     }
     if (deleteFile !== false) await idb.del(p.file);
+    cleanupWebNotes(d, id);
     d.papers = d.papers.filter(x => x.id !== id);
     delete d.annotations[id];
     saveData(d);
@@ -207,12 +323,14 @@ const webBridge = {
     const d = loadData();
     const p = d.papers.find(x => x.id === id);
     if (!p) return null;
-    const allowed = ['title', 'authors', 'year', 'doi', 'abstract', 'tags', 'venue', 'notes', 'refText', 'referencesRaw', 'favorite', 'lastPage', 'rating', 'externalRefs'];
+    if ('notes' in patch && (typeof patch.notes !== 'string' || patch.notes.length > 2000000)) throw new Error('主笔记须为不超过 200 万字符的字符串');
+    const allowed = ['title', 'authors', 'year', 'doi', 'abstract', 'tags', 'venue', 'refText', 'referencesRaw', 'favorite', 'lastPage', 'rating', 'externalRefs'];
     for (const k of allowed) if (k in patch) p[k] = patch[k];
     if ('rating' in patch) {
       const r = Math.round(Number(patch.rating));
       p.rating = Number.isFinite(r) ? Math.max(0, Math.min(5, r)) : 0;
     }
+    if ('notes' in patch) ensureWebPrimary(d, p, patch.notes);
     p.updatedAt = Date.now();
     saveData(d);
     return { ...p, refText: undefined };
@@ -226,6 +344,7 @@ const webBridge = {
     if (!d.libraries.some(l => l.paperIds.includes(id))) {
       const p = d.papers.find(x => x.id === id);
       if (deleteFile !== false && p) await idb.del(p.file);
+      cleanupWebNotes(d, id);
       d.papers = d.papers.filter(x => x.id !== id);
       delete d.annotations[id];
     }
@@ -361,6 +480,132 @@ const webBridge = {
     saveData(d);
     return true;
   },
+  async listNotes(options = {}) {
+    const d = loadData();
+    const query = String(options.query || '').trim().toLocaleLowerCase();
+    return d.notes.filter(note => {
+      if (options.deletedOnly ? !note.deletedAt : (note.deletedAt && !options.includeDeleted)) return false;
+      if (options.paperId && !note.paperIds.includes(options.paperId)) return false;
+      if (query && ![note.title, note.content, ...(note.tags || [])].join(' ').toLocaleLowerCase().includes(query)) return false;
+      return true;
+    }).sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title));
+  },
+  async getNote(id) { return loadData().notes.find(note => note.id === id) || null; },
+  async createNote(input = {}) {
+    const d = loadData();
+    const data = validateWebNotePatch(d, input);
+    const now = Date.now();
+    const note = { id: uid('n_'), title: data.title || '无标题笔记', content: data.content || '', paperIds: data.paperIds || [], tags: data.tags || [], revision: 1, createdAt: now, updatedAt: now, deletedAt: null };
+    d.notes.push(note);
+    saveData(d);
+    return note;
+  },
+  async updateNote(id, patch = {}) {
+    const d = loadData();
+    const note = d.notes.find(item => item.id === id);
+    if (!note || note.deletedAt) return null;
+    if (patch.revision !== undefined && patch.revision !== note.revision) {
+      const error = new Error('笔记已被其他入口修改');
+      error.code = 'NOTE_CONFLICT';
+      error.current = { ...note };
+      throw error;
+    }
+    const data = validateWebNotePatch(d, patch);
+    let changed = false;
+    let contentChanged = false;
+    for (const key of ['title', 'content', 'tags']) {
+      if (!(key in data)) continue;
+      const different = key === 'tags' ? JSON.stringify(data[key]) !== JSON.stringify(note[key]) : data[key] !== note[key];
+      if (!different) continue;
+      note[key] = data[key];
+      changed = true;
+      if (key === 'content') contentChanged = true;
+    }
+    if (changed) {
+      note.revision++;
+      note.updatedAt = Date.now();
+      if (contentChanged) syncWebPrimary(d, note);
+      saveData(d);
+    }
+    return note;
+  },
+  async linkNote(id, paperId, primary = false) {
+    const d = loadData();
+    const note = d.notes.find(item => item.id === id);
+    const paper = d.papers.find(item => item.id === paperId);
+    if (!note || note.deletedAt || !paper) return null;
+    let changed = false;
+    if (!note.paperIds.includes(paperId)) { note.paperIds.push(paperId); changed = true; }
+    if (primary && paper.primaryNoteId !== id) {
+      paper.primaryNoteId = id;
+      paper.notes = note.content;
+      paper.updatedAt = Date.now();
+      changed = true;
+    }
+    if (changed) {
+      note.revision++;
+      note.updatedAt = Date.now();
+      saveData(d);
+    }
+    return note;
+  },
+  async unlinkNote(id, paperId) {
+    const d = loadData();
+    const note = d.notes.find(item => item.id === id);
+    const paper = d.papers.find(item => item.id === paperId);
+    if (!note || !paper) return null;
+    const associated = note.paperIds.includes(paperId);
+    const primary = paper.primaryNoteId === id;
+    if (!associated && !primary) return note;
+    note.paperIds = note.paperIds.filter(item => item !== paperId);
+    note.revision++;
+    note.updatedAt = Date.now();
+    if (primary) {
+      paper.primaryNoteId = null;
+      paper.notes = '';
+      paper.updatedAt = Date.now();
+    }
+    saveData(d);
+    return note;
+  },
+  async deleteNote(id, permanent = false) {
+    const d = loadData();
+    const note = d.notes.find(item => item.id === id);
+    if (!note) return false;
+    if (permanent) {
+      d.notes = d.notes.filter(item => item.id !== id);
+      for (const paper of d.papers) {
+        if (paper.primaryNoteId !== id) continue;
+        paper.primaryNoteId = null;
+        paper.notes = '';
+        paper.updatedAt = Date.now();
+      }
+    } else {
+      if (note.deletedAt) return true;
+      note.deletedAt = Date.now();
+      note.updatedAt = Date.now();
+      note.revision++;
+      syncWebPrimary(d, note);
+    }
+    saveData(d);
+    return true;
+  },
+  async restoreNote(id) {
+    const d = loadData();
+    const note = d.notes.find(item => item.id === id);
+    if (!note || !note.deletedAt) return null;
+    note.deletedAt = null;
+    note.updatedAt = Date.now();
+    note.revision++;
+    for (const paper of d.papers) {
+      if (paper.primaryNoteId !== id) continue;
+      if (!note.paperIds.includes(paper.id)) note.paperIds.push(paper.id);
+      paper.notes = note.content;
+      paper.updatedAt = Date.now();
+    }
+    saveData(d);
+    return note;
+  },
   async listAnnotations(paperId) { return loadData().annotations[paperId] || []; },
   async saveAnnotations(paperId, anns) {
     const d = loadData();
@@ -393,6 +638,17 @@ const webBridge = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return { ok: true, path: a.download, annotationCount: pkg.annotations.length };
   },
+  async exportRenderedPdf(paperId, bytes) {
+    const paper = loadData().papers.find(p => p.id === paperId);
+    if (!paper) return { ok: false, error: '论文不存在' };
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (String(paper.title || 'paper').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120) || 'paper') + '-批注.pdf';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return { ok: true, path: a.download };
+  },
   async importAnnotationPackage() {
     return new Promise(resolve => {
       const input = document.createElement('input');
@@ -417,7 +673,9 @@ const webBridge = {
           const d = loadData();
           const paper = d.papers.find(p => p.id === result.paper.id);
           for (const key of ['title', 'authors', 'year', 'doi', 'abstract', 'venue', 'tags', 'notes', 'rating', 'favorite', 'lastPage']) {
-            if (pkg.paper[key] !== undefined) paper[key] = pkg.paper[key];
+            if (pkg.paper[key] === undefined) continue;
+            if (key === 'notes') ensureWebPrimary(d, paper, String(pkg.paper[key]));
+            else paper[key] = pkg.paper[key];
           }
           const merged = new Map((d.annotations[paper.id] || []).filter(a => a && typeof a.id === 'string').map(a => [a.id, a]));
           for (const ann of pkg.annotations.slice(0, 10000)) {
@@ -653,6 +911,9 @@ const webBridge = {
       if (curLib(loadData()).links.length > before) added++;
     }
     return { ok: true, matched: matches.length, added };
+  },
+  async selftestViewport() {
+    return { width: window.innerWidth, height: window.innerHeight, resized: false };
   },
   // Web 种子示例数据（首次打开预览时载入）
   async seedSamplesIfEmpty() {

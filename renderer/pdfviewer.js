@@ -38,7 +38,7 @@ export class PdfViewer {
   }
 
   async open(paperId, bytes, annotations) {
-    this.destroy();
+    await this.destroy();
     this.paperId = paperId;
     this.annotations = Array.isArray(annotations) ? annotations : [];
     this.doc = await pdfjs.getDocument({ data: bytes }).promise;
@@ -720,10 +720,19 @@ export class PdfViewer {
     if (a) { Object.assign(a, patch); this._save(); this._renderAnnotations(); }
   }
 
+  _scrollPageIntoView(p, block, behavior) {
+    const scrollEl = this.opts.scrollEl;
+    const rect = p.wrap.getBoundingClientRect();
+    const rootRect = scrollEl.getBoundingClientRect();
+    const blockOffset = block === 'center' ? (scrollEl.clientHeight - rect.height) / 2 : 0;
+    const top = scrollEl.scrollTop + rect.top - rootRect.top - blockOffset;
+    scrollEl.scrollTo({ top: Math.max(0, top), behavior });
+  }
+
   scrollToAnnotation(a) {
     const p = this.pages[a.page - 1];
     if (!p) return;
-    p.wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    this._scrollPageIntoView(p, 'center', 'smooth');
     // 闪烁提示
     setTimeout(() => {
       const boxes = p.hlLayer.querySelectorAll('.hl-box');
@@ -746,7 +755,7 @@ export class PdfViewer {
       const rendered = await this._renderPage(p);
       if (rendered) this._renderAnnotationsFor(p);
     }
-    p.wrap.scrollIntoView({ behavior, block: 'start' });
+    this._scrollPageIntoView(p, 'start', behavior);
     return true;
   }
 
@@ -1000,7 +1009,7 @@ export class PdfViewer {
     this.opts.onChange && this.opts.onChange(this.annotations);
   }
 
-  destroy() {
+  async destroy() {
     ++this._renderToken;
     this._clearCitationHover();
     this.citationEntries = [];
@@ -1018,7 +1027,9 @@ export class PdfViewer {
     this.opts.notePopup.classList.add('hidden');
     this.opts.pagesEl.innerHTML = '';
     this.pages = [];
-    if (this.doc) { try { this.doc.destroy(); } catch (_) {} this.doc = null; }
+    const doc = this.doc;
+    this.doc = null;
+    if (doc) { try { await doc.destroy(); } catch (_) {} }
     this.annotations = [];
     this._boundPopup = null;
   }

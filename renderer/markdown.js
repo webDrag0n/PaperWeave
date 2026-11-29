@@ -3,13 +3,29 @@ function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function inline(s) {
+const INTERNAL_LINK_RE = /\[\[([np]_[A-Za-z0-9_-]+)(?:#page=(\d+))?(?:\|([^\]\n]*))?\]\]/g;
+
+function inline(s, options = {}) {
+  const internal = [];
+  if (options.internalLinks) {
+    INTERNAL_LINK_RE.lastIndex = 0;
+    s = s.replace(INTERNAL_LINK_RE, (match, id, page, alias) => {
+      const link = { id, kind: id.startsWith('n_') ? 'note' : 'paper', page: page ? Number(page) : null, alias: alias || '' };
+      const resolved = typeof options.resolveLink === 'function' ? options.resolveLink(link) || {} : {};
+      const label = alias || resolved.title || id;
+      const exists = resolved.exists !== false;
+      const attr = link.kind === 'note' ? `data-note-id="${id}"` : `data-paper-id="${id}" data-page="${link.page || ''}"`;
+      internal.push(`<a href="#" class="md-internal md-${link.kind}-link${exists ? '' : ' md-missing'}" ${attr}>${exists ? '' : '⚠ '}${escapeHtml(label)}</a>`);
+      return `\u0001${internal.length - 1}\u0002`;
+    });
+  }
   s = escapeHtml(s);
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/\u0001(\d+)\u0002/g, (_, index) => internal[Number(index)] || '');
   return s;
 }
 
@@ -42,47 +58,57 @@ export function parseInlineMd(text) {
   return segs.filter(s => s.text.length > 0);
 }
 
-export function renderMarkdown(src) {
+export function renderMarkdown(src, options = {}) {
   const lines = (src || '').split('\n');
   const out = [];
   let i = 0;
+  const block = (tag, content, line) => `<${tag}${options.sourceLines ? ` data-source-line="${line}"` : ''}>${content}</${tag}>`;
   while (i < lines.length) {
     const line = lines[i];
     if (/^```/.test(line)) {
+      const start = i;
       const buf = [];
       i++;
       while (i < lines.length && !/^```/.test(lines[i])) { buf.push(lines[i]); i++; }
       i++;
-      out.push('<pre><code>' + escapeHtml(buf.join('\n')) + '</code></pre>');
+      out.push(block('pre', '<code>' + escapeHtml(buf.join('\n')) + '</code>', start));
       continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
+    if (h) { out.push(block(`h${h[1].length}`, inline(h[2], options), i)); i++; continue; }
     if (/^\s*>\s?/.test(line)) {
+      const start = i;
       const buf = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
-      out.push('<blockquote>' + buf.map(inline).join('<br>') + '</blockquote>');
+      out.push(block('blockquote', buf.map(line => inline(line, options)).join('<br>'), start));
       continue;
     }
     if (/^\s*[-*+]\s+/.test(line)) {
+      const start = i;
       const buf = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { buf.push('<li>' + inline(lines[i].replace(/^\s*[-*+]\s+/, '')) + '</li>'); i++; }
-      out.push('<ul>' + buf.join('') + '</ul>');
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        const item = lines[i].replace(/^\s*[-*+]\s+/, '');
+        const task = item.match(/^\[([ xX])\]\s+(.*)$/);
+        buf.push('<li' + (task ? ' class="md-task"' : '') + '>' + (task ? `<input type="checkbox" disabled${task[1].toLowerCase() === 'x' ? ' checked' : ''}>` + inline(task[2], options) : inline(item, options)) + '</li>');
+        i++;
+      }
+      out.push(block('ul', buf.join(''), start));
       continue;
     }
     if (/^\s*\d+[.)]\s+/.test(line)) {
+      const start = i;
       const buf = [];
-      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { buf.push('<li>' + inline(lines[i].replace(/^\s*\d+[.)]\s+/, '')) + '</li>'); i++; }
-      out.push('<ol>' + buf.join('') + '</ol>');
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { buf.push('<li>' + inline(lines[i].replace(/^\s*\d+[.)]\s+/, ''), options) + '</li>'); i++; }
+      out.push(block('ol', buf.join(''), start));
       continue;
     }
-    if (/^\s*---+\s*$/.test(line)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*---+\s*$/.test(line)) { out.push(`<hr${options.sourceLines ? ` data-source-line="${i}"` : ''}>`); i++; continue; }
     if (line.trim() === '') { i++; continue; }
-    // 段落：吃到空行为止
+    const start = i;
     const buf = [line];
     i++;
     while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,4}\s|```|\s*[-*+]\s|\s*\d+[.)]\s|\s*>)/.test(lines[i])) { buf.push(lines[i]); i++; }
-    out.push('<p>' + inline(buf.join(' ')) + '</p>');
+    out.push(block('p', inline(buf.join(' '), options), start));
   }
   return out.join('\n');
 }
