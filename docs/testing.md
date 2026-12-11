@@ -71,7 +71,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 - 整体超时 420 秒，超时以退出码 2 结束。
 - 样例论文来自 `assets/samples/`，由 `tools/make_samples.py` 生成（需要 Python 与 `reportlab`）。修改样例后，依赖其内容的断言需要一并调整。
 
-README 中的截图取自 `shots/`，更新界面后把需要展示的截图复制到 `README.assets/`。
+README 中的截图取自 `shots/`，每次截图同时生成浅色主题的中文 `name.png` 与英文 `name-en.png`；中文文档使用前者，英文文档使用后者。
 
 ### 针对打包产物测试
 

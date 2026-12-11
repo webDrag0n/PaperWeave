@@ -9,12 +9,11 @@
 English | [中文](README.md)
 
 [![Version](https://img.shields.io/github/v/release/webDrag0n/PaperWeave?label=version&color=4aa3ff)](https://github.com/webDrag0n/PaperWeave/releases/latest)
-[![CI](https://github.com/webDrag0n/PaperWeave/actions/workflows/ci.yml/badge.svg)](https://github.com/webDrag0n/PaperWeave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-b678ff)](#-download)
 [![Electron](https://img.shields.io/badge/Electron-33-5b6270)](package.json)
 
-![3D citation graph](README.assets/graph.png)
+![3D citation graph](README.assets/graph-en.png)
 
 [Download](#-download) · [Quick start](#-quick-start) · [Features](#-features) · [Agent integration](#-agent-integration-one-sentence-paper-management) · [Development](#-development)
 
@@ -66,9 +65,9 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 - **Universal PDFs & restorable packages**: the share menu renders highlights, sticky notes and comments into a right-hand extension in a single standard PDF, or exports a `.pwpackage` with the original PDF, metadata and annotations for ID-based restoration and merging
 - **Citation hover cards**: hover a `[1]` or author–year citation to inspect it; open papers already in the library or download missing ones
 
-![Highlight background, underline and Markdown annotations](README.assets/02-reader.png)
-![Citation hover card](README.assets/03-citation-popup.png)
-![Global linked notes workspace](README.assets/09-notes.png)
+![Highlight background, underline and Markdown annotations](README.assets/02-reader-en.png)
+![Citation hover card](README.assets/03-citation-popup-en.png)
+![Global linked notes workspace](README.assets/09-notes-en.png)
 
 ### ⭐ Library, search & sorting
 
@@ -79,8 +78,8 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 - **Paper management**: search, tags, favorites, bulk selection, 1–5 star ratings and inline-Markdown titles
 - **Configurable local storage**: choose separate PDF and data directories without deleting originals; parallel startup loading renders the first cards before annotation counts finish in the background
 
-![Library and rating sections](README.assets/01-library.png)
-![Light-theme library](README.assets/06-light-theme.png)
+![Library and rating sections](README.assets/01-library-en.png)
+![Light-theme library](README.assets/06-light-theme-en.png)
 
 ### 🌐 Citation graph & timeline
 
@@ -91,7 +90,7 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 - **Filters & lineage**: combine rating and multi-author filters, or recursively inspect a paper's complete upstream and downstream history
 - **Searchable relation panels**: reader and graph-side reference/citation lists support independent search and sorting by year, author initial or title initial
 
-![Timeline and relation panels](README.assets/04-graph-timeline.png)
+![Timeline and relation panels](README.assets/04-graph-timeline-en.png)
 
 ### 🔗 Citation engine & discovery
 
@@ -100,7 +99,7 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 - **Similar papers**: shared references and shared citers produce a Top 5 list with overlap scores in the detail panel
 - **Discover beyond the library**: aggregate citation overlap to find prior works and derivative papers, then download them into the library in one click
 
-![Discover beyond the library](README.assets/08-discover.png)
+![Discover beyond the library](README.assets/08-discover-en.png)
 
 ### 🧩 Browser extension
 
@@ -125,7 +124,7 @@ Pre-built packages are published on [GitHub Releases](https://github.com/webDrag
 ### Pre-built
 
 1. Download and run the installer or the portable build
-2. Drag PDFs into the window, or click "📥 Import" and paste an arXiv link
+2. Drag PDFs into the window, or click "Import" and paste an arXiv link
 3. Open a paper to read; click the graph button in the left rail to enter the citation graph
 
 ### From source

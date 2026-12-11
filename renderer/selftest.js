@@ -1,4 +1,6 @@
 // PaperWeave 自测驱动：在渲染进程中以真实用户操作路径跑完整场景
+import { getLang } from './i18n.js';
+
 export async function runSelftest(ctx) {
   const { bridge, state, openReader, showView, refreshData, renderLibrary, refsOf, citesOf } = ctx;
   const results = [];
@@ -16,6 +18,19 @@ export async function runSelftest(ctx) {
       await sleep(100);
     } while (Date.now() < deadline);
     return value;
+  };
+  const takeReadmeShot = async name => {
+    const previousTheme = document.documentElement.dataset.theme || 'dark';
+    const previousLang = getLang();
+    window.__pg.applyTheme('light');
+    await sleep(180);
+    await bridge['selftestShot'](name);
+    window.__pg.applyLanguage('en');
+    await sleep(180);
+    await bridge['selftestShot'](name + '-en');
+    window.__pg.applyLanguage(previousLang);
+    window.__pg.applyTheme(previousTheme);
+    await sleep(120);
   };
 
   try {
@@ -77,7 +92,7 @@ export async function runSelftest(ctx) {
       getComputedStyle(document.querySelector('#btnImport')).borderTopLeftRadius === '999px' &&
       ['#topbar', '#libSidebar', '.card'].every(selector => getComputedStyle(document.querySelector(selector)).backdropFilter === 'none'),
       ['#topbar', '#libSidebar', '.card'].map(selector => getComputedStyle(document.querySelector(selector)).backdropFilter).join(' | '));
-    await bridge.selftestShot('01-library');
+    await takeReadmeShot('01-library');
 
     // ---------- 2. 元数据提取 ----------
     const attention = state.papers.find(p => /Attention Is All You Need/i.test(p.title || ''));
@@ -257,7 +272,7 @@ export async function runSelftest(ctx) {
     viewer._renderAnnotationsFor(viewer.pages[0]);
 
     await sleep(400);
-    await bridge.selftestShot('02-reader');
+    await takeReadmeShot('02-reader');
 
     // ---------- 5. 高亮批注 ----------
     viewer.annotations.push({
@@ -601,7 +616,7 @@ export async function runSelftest(ctx) {
       popup.scheduleHide();
       await sleep(220);
       check('鼠标移入浮窗后保持显示', !popupRoot.classList.contains('hidden'));
-      await bridge.selftestShot('03-citation-popup');
+      await takeReadmeShot('03-citation-popup');
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       check('Esc 关闭引用浮窗', popupRoot.classList.contains('hidden'));
       popup.destroy();
@@ -665,7 +680,7 @@ export async function runSelftest(ctx) {
     // 便利贴在第 2 页，该页已在上一步滚动懒渲染
     check('便利贴图标渲染', document.querySelectorAll('.sticky-icon').length >= 1);
     await sleep(300);
-    await bridge.selftestShot('03-reader-annot');
+    await takeReadmeShot('03-reader-annot');
 
     // ---------- 6.5 渲染 PDF：真实生成并重新打开，检查页面与批注像素 ----------
     let renderedBytes = null;
@@ -934,7 +949,7 @@ export async function runSelftest(ctx) {
     await sleep(120);
     await notesWorkspace.openNote(globalNoteId);
     await sleep(500);
-    await bridge.selftestShot('09-notes');
+    await takeReadmeShot('09-notes');
 
     // ---------- 8. 元数据编辑 ----------
     await bridge.updatePaper(attention.id, { tags: ['transformer', 'NLP'] });
@@ -945,7 +960,7 @@ export async function runSelftest(ctx) {
     showView('graph');
     await sleep(1200);
     const graph = window.__pg.graph;
-    await bridge.selftestShot('04-graph');
+    await takeReadmeShot('04-graph');
     check('3D 图谱构建', graph && graph.nodes.length === 6, 'nodes=' + (graph && graph.nodes.length));
     check('图谱边数量与链接一致', graph && graph.edges.length === state.links.length, `edges=${graph && graph.edges.length} links=${state.links.length}`);
     const legend = document.querySelector('#graphLegend');
@@ -1117,12 +1132,12 @@ export async function runSelftest(ctx) {
         check('发展史保留中心论文选中', state.graphLineageId === attention.id && graph.selectedIds.includes(attention.id));
         const lineageBar = document.querySelector('#graphLineageBar');
         check('发展史标题与上下游计数可见', lineageBar && !lineageBar.classList.contains('hidden') && lineageBar.textContent.includes('上游') && lineageBar.textContent.includes('下游'));
-        await bridge.selftestShot('04-graph-lineage');
+        await takeReadmeShot('04-graph-lineage');
         document.querySelector('#graphLineageClear').click();
         await sleep(500);
         check('退出发展史恢复完整图谱', state.graphLineageId === null && graph.nodes.length === state.papers.length && lineageBar.classList.contains('hidden'));
       }
-      await bridge.selftestShot('04-graph-timeline');
+      await takeReadmeShot('04-graph-timeline');
       networkBtn.click();
       await sleep(800);
       check('切回网络模式并恢复三维布局', graph.viewMode === 'network' && graph.controls.enableRotate === true && graph.timelineGroup.children.length === 0 && graph.nodes.some(n => Math.abs(n.pos.z) > 0.01));
@@ -1176,7 +1191,7 @@ export async function runSelftest(ctx) {
       check('图谱进度事件入口已暴露', false);
     }
     graph.opts.onSelect(attention.id, [attention.id]);
-    await bridge.selftestShot('05-graph-selected');
+    await takeReadmeShot('05-graph-selected');
 
     // ---------- 9.1 流光方向 + 详情栏引用列表 + BibTeX ----------
     check('每条边都有流光点（被引→引用方）', graph.edges.length > 0 && graph.edges.every(e => e.pulse && e.pulse.isSprite));
@@ -1368,7 +1383,7 @@ export async function runSelftest(ctx) {
     check('先驱列表渲染条目与计数角标', priorItems.length >= 1 && document.querySelector('#discPriorList .disc-cnt').textContent.includes('2'), 'n=' + priorItems.length);
     check('衍生列表渲染条目', derivItems.length >= 1, 'n=' + derivItems.length);
     check('条目含下载入库按钮', !!document.querySelector('#discPriorList .ext-dl') && !!document.querySelector('#discDerivativeList .ext-dl'));
-    await bridge.selftestShot('08-discover');
+    await takeReadmeShot('08-discover');
     document.querySelector('#discoverClose').click();
     check('发现弹窗关闭', document.querySelector('#discoverModal').classList.contains('hidden'));
     await bridge.updatePaper(bert.id, { externalRefs: bertExt });
@@ -1556,10 +1571,10 @@ export async function runSelftest(ctx) {
     const dotsLight = legendDots();
     check('图例圆点随主题切换变色', dotsLight.length === dotsDark.length && dotsLight.length > 0 && dotsLight.some((c, i) => c !== dotsDark[i]), (dotsDark[0] || '?') + ' -> ' + (dotsLight[0] || '?'));
     await sleep(300);
-    await bridge.selftestShot('06-light-theme');
+    await takeReadmeShot('06-light-theme');
     showView('graph');
     await sleep(800);
-    await bridge.selftestShot('07-graph-light');
+    await takeReadmeShot('07-graph-light');
     showView('library');
     document.querySelector('#btnTheme').click();
     check('切回深色主题', document.documentElement.dataset.theme === 'dark');
@@ -1571,7 +1586,7 @@ export async function runSelftest(ctx) {
     check('切换到英文界面', document.documentElement.lang === 'en' && document.querySelector('#btnImport').textContent.includes('Import'), document.querySelector('#btnImport').textContent);
     const secTitleEn = document.querySelector('#libraryGrid .rating-section .rating-title');
     check('分区标题英文化', !!secTitleEn && !/[一-鿿]/.test(secTitleEn.textContent), secTitleEn && secTitleEn.textContent);
-    await bridge.selftestShot('07-english-ui');
+    await takeReadmeShot('07-english-ui');
     await openReader(attention.id);
     await sleep(120);
     check('英文阅读器返回按钮保留图标与英文文字', !!document.querySelector('#btnBackLib .ri-arrow-left-line') && document.querySelector('#btnBackLib').textContent.trim() === 'Library');
@@ -1796,7 +1811,7 @@ export async function runSelftest(ctx) {
       const toolbarButtons = [...document.querySelectorAll('#libraryToolbar button')].map(layoutRect).filter(Boolean);
       check(`论文库工具按钮未挤出屏幕 ${width}×${height}`, toolbarButtons.every(r => r.left >= 0 && r.right <= width),
         toolbarButtons.map(r => `${r.left.toFixed(0)}..${r.right.toFixed(0)}`).join(' | '));
-      if (width === 800) await bridge.selftestShot('12-responsive-library');
+      if (width === 800) await takeReadmeShot('12-responsive-library');
 
       showView('graph');
       document.querySelector('#graphSide').classList.add('hidden');
@@ -1806,7 +1821,7 @@ export async function runSelftest(ctx) {
       document.querySelector('[data-graph-mode="timeline"]').click();
       await sleep(250);
       checkLayoutPairs(`图谱时间线控件无重叠 ${width}×${height}`, ['.graph-back', '.graph-mode-switch', '.graph-filter', '#graphLegend', '.graph-timeline-ruler', '.graph-timeline-ctl']);
-      if (width === 800) await bridge.selftestShot('12-responsive-graph');
+      if (width === 800) await takeReadmeShot('12-responsive-graph');
       document.querySelector('[data-graph-mode="network"]').click();
       await openReader(attention.id);
       await sleep(350);
@@ -1822,8 +1837,8 @@ export async function runSelftest(ctx) {
       check(`阅读器侧栏不挤压正文 ${width}×${height}`, !panelRect || !readerBodyRect || Math.abs(pdfRect.right - readerBodyRect.right) < 2 || width > 900,
         panelRect && `pdfRight=${pdfRect.right.toFixed(1)} bodyRight=${readerBodyRect.right.toFixed(1)} panel=${getComputedStyle(document.querySelector('#readerPanel')).position}`);
       check(`阅读器按钮文字不纵向换行 ${width}×${height}`, [...document.querySelectorAll('#readerHeader button, .reader-controls button')].every(el => getComputedStyle(el).whiteSpace === 'nowrap'));
-      if (width === 800) await bridge.selftestShot('12-responsive-reader');
-      if (width === 640) await bridge.selftestShot('12-responsive-reader-640');
+      if (width === 800) await takeReadmeShot('12-responsive-reader');
+      if (width === 640) await takeReadmeShot('12-responsive-reader-640');
 
       document.querySelector('#btnSettings').click();
       await sleep(100);

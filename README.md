@@ -9,7 +9,6 @@
 [English](README.en.md) | 中文
 
 [![版本](https://img.shields.io/github/v/release/webDrag0n/PaperWeave?label=%E7%89%88%E6%9C%AC&color=4aa3ff)](https://github.com/webDrag0n/PaperWeave/releases/latest)
-[![CI](https://github.com/webDrag0n/PaperWeave/actions/workflows/ci.yml/badge.svg)](https://github.com/webDrag0n/PaperWeave/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![平台](https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-b678ff)](#-下载)
 [![Electron](https://img.shields.io/badge/Electron-33-5b6270)](package.json)
@@ -123,7 +122,7 @@ PaperWeave Connector（Chrome / Edge）在 arXiv、PDF 页面与带 `citation_*`
 ### 使用预构建版本
 
 1. 下载并运行安装包或便携版
-2. 把 PDF 拖进窗口，或点「📥 导入」粘贴 arXiv 链接
+2. 把 PDF 拖进窗口，或点「导入」粘贴 arXiv 链接
 3. 打开论文阅读，点左侧的图谱按钮进入引用关系图
 
 ### 从源码运行

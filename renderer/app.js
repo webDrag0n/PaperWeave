@@ -2855,4 +2855,4 @@ async function init() {
 window.addEventListener('DOMContentLoaded', init);
 
 // 暴露给自测
-window.__pg = { state, notesWorkspace, get viewer() { return viewer; }, get graph() { return graph; }, get citationPopup() { return citationPopup; }, refsProgressUI, receiveRefsProgress, handleImportProgress, resolveConflicts, bibtexOf, sim: { computeSimEdges, topSimilar, aggregateExternal } };
+window.__pg = { applyTheme, applyLanguage, state, notesWorkspace, get viewer() { return viewer; }, get graph() { return graph; }, get citationPopup() { return citationPopup; }, refsProgressUI, receiveRefsProgress, handleImportProgress, resolveConflicts, bibtexOf, sim: { computeSimEdges, topSimilar, aggregateExternal } };
