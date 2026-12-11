@@ -8,7 +8,7 @@
 
 ## 项目是什么
 
-PaperWeave 是本地优先的 Electron 桌面论文阅读器：PDF 阅读与批注、引用关系自动解析、引用网络图谱，并通过本地 HTTP API 与 MCP Server 向 AI agent 开放同样的能力。纯 JavaScript，没有构建步骤，没有测试框架，运行时依赖只有 `pdfjs-dist` 与 `three`。
+PaperWeave 是本地优先的 Electron 桌面论文阅读器：PDF 阅读与批注、引用关系自动解析、引用网络图谱，并通过本地 HTTP API 与 MCP Server 向 AI agent 开放同样的能力。纯 JavaScript，没有构建步骤，没有测试框架；运行时依赖为 `pdfjs-dist`、`three`、`katex`、`mermaid`、`dompurify` 与 `remixicon`，MCP Server 和浏览器插件保持零依赖。
 
 ## 动手之前
 
@@ -31,7 +31,7 @@ mcp/         MCP stdio Server，零依赖单文件
 extension/   浏览器插件（Manifest V3）
 agents/      对外 Agent 接口契约与跨宿主安装引导
 .agents/skills/paperweave/  对外标准 Agent Skill（论文管理与科研工作流）
-vendor/      pdf.js 与 three.js 发行文件，勿手改
+vendor/      pdf.js、three.js、KaTeX、Mermaid、DOMPurify 与 Remix Icon 发行文件，勿手改
 tools/       测试运行器、开发服务器、打包脚本
 docs/        开发文档、设计记录、发布说明
 ```
@@ -46,6 +46,7 @@ npm test               # 快速回归，不启动 Electron，每次改动后必�
 npm run agentdoctest   # 跨 Agent 引导、Skill 与打包分发内容
 npm run notest         # 全局笔记迁移、关联、冲突、内链与联想
 npm run pdfexporttest  # 渲染 PDF 文件结构与无效输入
+npm run windowtest     # 新图标、窗口控制与拒绝路径
 npm run apitest        # Agent HTTP API，无窗口 Electron
 npm run mcptest        # MCP Server，无窗口 Electron
 npm run selftest       # 界面端到端，会弹出窗口并抢占焦点
@@ -59,7 +60,7 @@ npm run test:e2e       # 以上三个 Electron 套件
 1. **引用边方向**：`{ from, to }` 永远表示 from 引用了 to。
 2. **业务逻辑只写一处**：包含流程的操作放在 `main/service.js`，由 IPC 与 HTTP 共同调用。不要在 `main.js` 的 IPC 处理器或 `agent-api.js` 的路由里重复实现。
 3. **渲染进程不直接碰 Node**：新增能力必须走 `main.js` → `preload.js` → `bridge.js` 这条链路，并在 `bridge.js` 的 `webBridge` 中给出网页版实现或明确的降级返回。
-4. **不引入构建步骤与新的运行时依赖**。`renderer/` 中只能用浏览器原生支持的语法与 importmap 中已有的模块。
+4. **不引入构建步骤或 CDN**。新增运行时依赖必须先明确评审并本地打包；`renderer/` 只能用浏览器原生语法、importmap 已有模块或 `vendor/` 中的相对 ES Module。MCP Server 与浏览器插件保持零依赖。
 5. **`refText` 不出主进程**：返回给渲染进程或 API 的论文对象必须去掉该字段。
 6. **数据向后兼容**：不改变已有持久化字段的含义；新增字段在 `Store._load()` 中补默认值。
 7. **界面文案以中文为 key**：新增或修改文案时同步维护 `renderer/i18n.js` 的 `DICT`。

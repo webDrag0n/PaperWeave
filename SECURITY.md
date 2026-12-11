@@ -64,4 +64,4 @@ PaperWeave 是本地优先的桌面应用，没有服务端，也不上传任何
 - `renderer/index.html` 的 CSP。
 - `extension/manifest.json` 的权限声明。
 
-任何把用户提供或网络返回的文本写入 DOM 的代码，都必须经过转义（参见 `renderer/app.js` 的 `esc()` 与 `renderer/markdown.js`）。
+任何把用户提供或网络返回的文本写入 DOM 的代码，都必须经过转义（参见 `renderer/app.js` 的 `esc()` 与 `renderer/markdown.js`）。笔记允许的白名单原始 HTML 与 Mermaid SVG 是经 DOMPurify 清洗的唯一例外：禁止脚本、iframe／object／embed、事件属性、危险 URL 和任意 CSS；无 DOM 的降级路径必须继续转义原始 HTML。修改这条边界时，必须同时覆盖允许组件与拒绝路径的真实渲染测试。

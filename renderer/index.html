@@ -5,7 +5,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://api.semanticscholar.org https://api.openalex.org https://arxiv.org https://api.crossref.org https://export.arxiv.org; font-src 'self' data:">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PaperWeave</title>
+<link rel="stylesheet" href="../vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../vendor/remixicon/fonts/remixicon.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="material-you.css">
 <script type="importmap">
 {
   "imports": {
@@ -20,17 +23,22 @@
 <div id="app">
   <header id="topbar">
     <div class="brand" id="brandHome" data-i18n-title="回到论文库" title="回到论文库">
-      <img src="../assets/icon.png" alt="PaperWeave" class="brand-logo">
+      <img src="../assets/PaperWeaveIcon.png" alt="PaperWeave" class="brand-logo">
       <span>PaperWeave</span>
     </div>
     <div class="search-wrap" id="searchWrap">
       <input id="searchInput" type="search" data-i18n-ph="搜索论文标题、作者、标签、DOI…" placeholder="搜索论文标题、作者、标签、DOI…" autocomplete="off">
     </div>
     <div class="top-actions">
-      <button class="btn" id="btnNotes" data-i18n="📝 笔记" data-i18n-title="打开全局笔记中心" title="打开全局笔记中心">📝 笔记</button>
-      <button class="btn" id="btnSettings" data-i18n="⚙ 设置" data-i18n-title="论文下载与数据目录" title="论文下载与数据目录">⚙ 设置</button>
-      <button class="icon-btn wide" id="btnLang" data-i18n-title="切换中英文界面" title="切换中英文界面">🔤 EN</button>
-      <button class="icon-btn wide" id="btnTheme" data-i18n-title="切换浅色 / 深色主题" title="切换浅色 / 深色主题">☀️</button>
+      <button class="btn" id="btnNotes" data-i18n="笔记" data-i18n-title="打开全局笔记中心" title="打开全局笔记中心">笔记</button>
+      <button class="btn" id="btnSettings" data-i18n="设置" data-i18n-title="论文下载与数据目录" title="论文下载与数据目录">设置</button>
+      <button class="icon-btn wide" id="btnLang" data-i18n-title="切换中英文界面" title="切换中英文界面">EN</button>
+      <button class="icon-btn wide" id="btnTheme" data-i18n-title="切换浅色 / 深色主题" title="切换浅色 / 深色主题"><i class="ri-sun-line remix-icon" aria-hidden="true"></i><span>浅色</span></button>
+    </div>
+    <div id="windowControls" class="window-controls" role="group" aria-label="窗口控制">
+      <button id="btnWindowMinimize" type="button" data-i18n-title="最小化" title="最小化" aria-label="最小化"><i class="ri-subtract-line remix-icon" aria-hidden="true"></i></button>
+      <button id="btnWindowMaximize" type="button" data-i18n-title="最大化" title="最大化" aria-label="最大化"><i class="ri-checkbox-blank-line remix-icon" aria-hidden="true"></i></button>
+      <button id="btnWindowClose" type="button" data-i18n-title="关闭" title="关闭" aria-label="关闭"><i class="ri-close-line remix-icon" aria-hidden="true"></i></button>
     </div>
   </header>
 
@@ -42,41 +50,41 @@
         <!-- 左侧论文库面板：可展开/缩回 -->
         <aside id="libSidebar">
           <div class="libside-rail">
-            <button id="btnLibToggle" data-i18n-title="展开 / 收起论文库面板" title="展开 / 收起论文库面板">▶<span class="rail-label" data-i18n="论文库">论文库</span></button>
-            <button class="rail-lib all-papers-entry" id="btnAllPapersRail" data-i18n-title="全部已下载（跨论文库）" title="全部已下载（跨论文库）">🗃</button>
+            <button id="btnLibToggle" data-i18n-title="展开 / 收起论文库面板" title="展开 / 收起论文库面板" aria-label="展开论文库面板"><i class="ri-sidebar-unfold-line remix-icon" aria-hidden="true"></i><span class="rail-label" data-i18n="论文库">论文库</span></button>
+            <button class="rail-lib all-papers-entry" id="btnAllPapersRail" data-i18n-title="全部已下载（跨论文库）" title="全部已下载（跨论文库）" aria-label="全部已下载"><i class="ri-archive-stack-line remix-icon" aria-hidden="true"></i></button>
             <div id="libRailIcons" class="lib-rail-icons"></div>
           </div>
           <div class="libside-body">
             <div class="libside-head">
               <span data-i18n="论文库">论文库</span>
-              <button class="icon-btn" id="btnLibCollapse" data-i18n-title="收起论文库面板" title="收起论文库面板">◀</button>
+              <button class="icon-btn" id="btnLibCollapse" data-i18n-title="收起论文库面板" title="收起论文库面板" aria-label="收起论文库面板"><i class="ri-sidebar-fold-line remix-icon" aria-hidden="true"></i></button>
             </div>
-            <button class="all-papers-entry" id="btnAllPapers" data-i18n="🗃 全部已下载" data-i18n-title="查看所有已下载论文，独立于任何论文库" title="查看所有已下载论文，独立于任何论文库">🗃 全部已下载</button>
+            <button class="all-papers-entry" id="btnAllPapers" data-i18n="全部已下载" data-i18n-title="查看所有已下载论文，独立于任何论文库" title="查看所有已下载论文，独立于任何论文库">全部已下载</button>
             <div id="libCards" class="lib-cards"></div>
-            <button class="btn small libside-new" id="btnNewLibrary" data-i18n="＋ 新建论文库">＋ 新建论文库</button>
+            <button class="btn small libside-new" id="btnNewLibrary" data-i18n="新建论文库">新建论文库</button>
           </div>
         </aside>
         <div id="libraryMain">
           <!-- 论文库头部 banner：图标 / 标题 / 简介 / 星标 / 删除 -->
           <div id="libraryBanner" class="library-banner hidden">
-            <button id="libBannerIcon" class="lb-icon" data-i18n-title="点击更换标志图标" title="点击更换标志图标">📚</button>
+            <button id="libBannerIcon" class="lb-icon" data-i18n-title="点击更换标志图标" title="点击更换标志图标" aria-label="更换论文库图标"><i class="ri-book-open-line remix-icon" aria-hidden="true"></i></button>
             <div class="lb-main">
               <div class="lb-title-row">
                 <h1 id="libBannerName" class="lb-name" data-i18n-title="点击编辑名称" title="点击编辑名称"></h1>
-                <button id="libBannerStar" class="lb-star" data-i18n-title="星标置顶" title="星标置顶">☆</button>
+                <button id="libBannerStar" class="lb-star" data-i18n-title="星标置顶" title="星标置顶" aria-label="星标置顶"><i class="ri-star-line remix-icon" aria-hidden="true"></i></button>
               </div>
               <p id="libBannerDesc" class="lb-desc" data-i18n-title="点击编辑简介" title="点击编辑简介"></p>
             </div>
             <div class="lb-side">
-              <button class="icon-btn" id="libBannerDelete" data-i18n-title="删除论文库" title="删除论文库">🗑</button>
+              <button class="btn small btn-danger" id="libBannerDelete" data-i18n="删除库" data-i18n-title="删除论文库" title="删除论文库">删除库</button>
             </div>
           </div>
           <div id="libraryEmpty" class="empty-state hidden">
-            <div class="empty-icon">📚</div>
+            <div class="empty-icon"><i class="ri-book-open-line remix-icon" aria-hidden="true"></i></div>
             <h2 data-i18n="开始建立你的论文库">开始建立你的论文库</h2>
             <p><span data-i18n="点击「导入」按钮：粘贴链接、拖入文件或选择本地 PDF。导入的论文默认 1 星，点卡片上的星星即可调整重要性。">点击「导入」按钮：粘贴链接、拖入文件或选择本地 PDF。导入的论文默认 1 星，点卡片上的星星即可调整重要性。</span></p>
             <div class="empty-actions">
-              <button class="btn btn-primary" id="btnImportEmpty" data-i18n="📥 导入">📥 导入</button>
+              <button class="btn btn-primary" id="btnImportEmpty" data-i18n="导入">导入</button>
             </div>
           </div>
           <div id="libraryToolbar" class="library-toolbar">
@@ -92,10 +100,10 @@
                 <option value="links" data-i18n="引用关联最多">引用关联最多</option>
               </select>
             </label>
-            <button class="btn" id="btnDiscover" data-i18n="🧭 发现" data-i18n-title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作" title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作">🧭 发现</button>
-            <button class="btn" id="btnBulkMode" data-i18n="☑️ 批量" data-i18n-title="批量选择并删除论文" title="批量选择并删除论文">☑️ 批量</button>
-            <button class="btn" id="btnImport" data-i18n="📥 导入" data-i18n-title="导入论文：链接 / 拖拽文件 / 选择文件" title="导入论文：链接 / 拖拽文件 / 选择文件">📥 导入</button>
-            <button class="btn" id="btnGraphFromLib" data-i18n="🌐 3D 关系图" data-i18n-title="查看整个论文库的 3D 引用关系图" title="查看整个论文库的 3D 引用关系图">🌐 3D 关系图</button>
+            <button class="btn" id="btnDiscover" data-i18n="发现" data-i18n-title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作" title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作">发现</button>
+            <button class="btn" id="btnBulkMode" data-i18n="批量" data-i18n-title="批量选择并删除论文" title="批量选择并删除论文">批量</button>
+            <button class="btn" id="btnImport" data-i18n="导入" data-i18n-title="导入论文：链接 / 拖拽文件 / 选择文件" title="导入论文：链接 / 拖拽文件 / 选择文件">导入</button>
+            <button class="btn" id="btnGraphFromLib" data-i18n-title="查看整个论文库的 3D 引用关系图" title="查看整个论文库的 3D 引用关系图"><i class="ri-node-tree remix-icon" aria-hidden="true"></i><span data-i18n="3D 关系图">3D 关系图</span></button>
           </div>
           <div id="libraryGrid" class="grid"></div>
           <!-- 批量管理操作条 -->
@@ -103,7 +111,7 @@
             <label class="bulk-all"><input type="checkbox" id="bulkAll"> <span data-i18n="全选">全选</span></label>
             <span id="bulkCount">已选 0 篇</span>
             <span class="flex-spacer"></span>
-            <button class="btn small btn-danger" id="bulkDelete" data-i18n="删除所选">🗑 删除所选</button>
+            <button class="btn small btn-danger" id="bulkDelete" data-i18n="删除所选">删除所选</button>
             <button class="btn small" id="bulkExit" data-i18n="退出管理">退出管理</button>
           </div>
         </div>
@@ -114,10 +122,10 @@
     <section id="notesView" class="view hidden">
       <div class="notes-layout">
         <aside id="notesBrowser">
-          <button class="btn notes-back" id="btnNotesBack" data-i18n="← 论文库" data-i18n-title="退出笔记中心并返回论文库" title="退出笔记中心并返回论文库">← 论文库</button>
+          <button class="btn notes-back" id="btnNotesBack" data-i18n-title="退出笔记中心并返回论文库" title="退出笔记中心并返回论文库"><i class="ri-arrow-left-line remix-icon" aria-hidden="true"></i><span data-i18n="论文库">论文库</span></button>
           <div class="notes-browser-head">
             <div><h2 data-i18n="全部笔记">全部笔记</h2><span id="notesCount">0 篇笔记</span></div>
-            <button class="btn btn-primary" id="btnNewNote" data-i18n="＋ 新建笔记">＋ 新建笔记</button>
+            <button class="btn btn-primary" id="btnNewNote" data-i18n="新建笔记">新建笔记</button>
           </div>
           <div class="notes-filters">
             <select id="notesKindFilter" data-i18n-title="笔记类型" title="笔记类型">
@@ -139,7 +147,7 @@
         <main id="notesDocument">
           <div id="noteDocumentActions" class="note-document-actions hidden"></div>
           <div id="notesEmpty" class="notes-empty-state">
-            <div class="empty-icon">📝</div>
+            <div class="empty-icon"><i class="ri-sticky-note-line remix-icon" aria-hidden="true"></i></div>
             <h2 data-i18n="把阅读沉淀成知识网络">把阅读沉淀成知识网络</h2>
             <p data-i18n="新建独立笔记，或在阅读器中关联论文。输入 [[ 链接笔记，@ 提及论文，/ 插入格式。">新建独立笔记，或在阅读器中关联论文。输入 [[ 链接笔记，@ 提及论文，/ 插入格式。</p>
           </div>
@@ -152,7 +160,7 @@
     <!-- 3D 关系图视图 -->
     <section id="graphView" class="view hidden">
       <div id="graphCanvasWrap"></div>
-      <button class="btn graph-back" id="btnGraphBack">← 返回论文库</button>
+      <button class="btn graph-back" id="btnGraphBack"><i class="ri-arrow-left-line remix-icon" aria-hidden="true"></i><span>返回论文库</span></button>
       <div class="graph-mode-switch" role="group" aria-label="图谱布局">
         <button class="active" type="button" data-graph-mode="network" aria-pressed="true" data-i18n="网络">网络</button>
         <button type="button" data-graph-mode="timeline" aria-pressed="false" data-i18n="时间线">时间线</button>
@@ -184,13 +192,13 @@
       </div>
       <div id="graphEmpty" class="hidden" data-i18n="当前筛选条件下没有论文">当前筛选条件下没有论文</div>
       <div id="graphTimelineCtl" class="graph-timeline-ctl hidden">
-        <button type="button" id="graphPrevYear" data-i18n-title="上一年" title="上一年" aria-label="上一年">←</button>
+        <button type="button" id="graphPrevYear" data-i18n-title="上一年" title="上一年" aria-label="上一年"><i class="ri-arrow-left-line remix-icon" aria-hidden="true"></i></button>
         <select id="graphYearSelect" data-i18n-title="跳转到发表年份" title="跳转到发表年份" aria-label="跳转到发表年份"></select>
-        <button type="button" id="graphNextYear" data-i18n-title="下一年" title="下一年" aria-label="下一年">→</button>
+        <button type="button" id="graphNextYear" data-i18n-title="下一年" title="下一年" aria-label="下一年"><i class="ri-arrow-right-line remix-icon" aria-hidden="true"></i></button>
         <span class="timeline-ctl-separator"></span>
-        <button type="button" id="graphZoomOut" data-i18n-title="缩小" title="缩小" aria-label="缩小">−</button>
+        <button type="button" id="graphZoomOut" data-i18n-title="缩小" title="缩小" aria-label="缩小"><i class="ri-subtract-line remix-icon" aria-hidden="true"></i></button>
         <button type="button" id="graphZoomFit" class="timeline-fit" data-i18n="适配" title="适配全部论文">适配</button>
-        <button type="button" id="graphZoomIn" data-i18n-title="放大" title="放大" aria-label="放大">＋</button>
+        <button type="button" id="graphZoomIn" data-i18n-title="放大" title="放大" aria-label="放大"><i class="ri-add-line remix-icon" aria-hidden="true"></i></button>
       </div>
       <div id="graphHopCtl" class="graph-hop hidden">
         <span data-i18n="高亮跳数">高亮跳数</span>
@@ -214,7 +222,7 @@
       </div>
       <div id="graphTooltip" class="hidden"></div>
       <div id="graphSide" class="hidden">
-        <button class="icon-btn close" id="graphSideClose">✕</button>
+        <button class="icon-btn close" id="graphSideClose" aria-label="关闭详情"><i class="ri-close-line remix-icon" aria-hidden="true"></i></button>
         <h3 id="graphSideTitle"></h3>
         <div class="meta" id="graphSideMeta"></div>
         <div id="graphSideProgress" class="refs-progress hidden" aria-live="polite">
@@ -229,11 +237,11 @@
         <div class="row" id="graphSideCites"></div>
         <div class="row" id="graphSideSim"></div>
         <div class="graph-side-actions">
-          <button class="btn btn-primary" id="graphSideOpen" data-i18n="📖 打开阅读">📖 打开阅读</button>
-          <button class="btn" id="graphSideFetch" data-i18n="🔄 抓取引用关系">🔄 抓取引用关系</button>
+          <button class="btn btn-primary" id="graphSideOpen" data-i18n="打开阅读">打开阅读</button>
+          <button class="btn" id="graphSideFetch" data-i18n="抓取引用关系">抓取引用关系</button>
         </div>
         <div class="graph-side-actions">
-          <button class="btn" id="graphSideLineage" data-i18n="🕰 上下游发展史">🕰 上下游发展史</button>
+          <button class="btn" id="graphSideLineage" data-i18n="上下游发展史">上下游发展史</button>
         </div>
       </div>
     </section>
@@ -241,26 +249,26 @@
     <!-- 阅读器视图 -->
     <section id="readerView" class="view hidden">
       <div id="readerHeader">
-        <button class="btn" id="btnBackLib" data-i18n="← 论文库">← 论文库</button>
+        <button class="btn" id="btnBackLib"><i class="ri-arrow-left-line remix-icon" aria-hidden="true"></i><span>论文库</span></button>
         <div class="reader-title" id="readerTitle"></div>
       </div>
       <div id="readerBody">
         <!-- 目录与阅读工具：左侧可展开的半透明侧边栏 -->
         <div id="outlineRail">
-          <button id="btnOutline" data-i18n-title="目录（点击展开）" title="目录（点击展开）">📑<span class="rail-label" data-i18n="目录">目录</span></button>
+          <button id="btnOutline" data-i18n-title="目录（点击展开）" title="目录（点击展开）" aria-label="展开目录"><i class="ri-file-list-3-line remix-icon" aria-hidden="true"></i><span class="rail-label" data-i18n="目录">目录</span></button>
           <div class="reader-controls">
-            <button class="icon-btn wide" id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图">🌐</button>
+            <button class="icon-btn wide" id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图" aria-label="查看本文的引用关系图"><i class="ri-node-tree remix-icon" aria-hidden="true"></i></button>
             <span class="sep"></span>
-            <button class="icon-btn" id="zoomOut" data-i18n-title="缩小" title="缩小">−</button>
+            <button class="icon-btn" id="zoomOut" data-i18n-title="缩小" title="缩小" aria-label="缩小"><i class="ri-subtract-line remix-icon" aria-hidden="true"></i></button>
             <span id="zoomLabel">100%</span>
-            <button class="icon-btn" id="zoomIn" data-i18n-title="放大" title="放大">＋</button>
-            <button class="icon-btn wide" id="btnFitWidth" data-i18n-title="适应页面宽度" title="适应页面宽度">↔</button>
+            <button class="icon-btn" id="zoomIn" data-i18n-title="放大" title="放大" aria-label="放大"><i class="ri-add-line remix-icon" aria-hidden="true"></i></button>
+            <button class="icon-btn wide" id="btnFitWidth" data-i18n-title="适应页面宽度" title="适应页面宽度" aria-label="适应页面宽度"><i class="ri-expand-left-right-line remix-icon" aria-hidden="true"></i></button>
             <span class="sep"></span>
             <span class="page-jump" data-i18n-title="跳转页码" title="跳转页码">
               <input id="pageJumpInput" type="number" min="1" data-i18n-ph="页码" placeholder="页码">
               <span id="pageTotalLabel">/ —</span>
             </span>
-            <button class="icon-btn wide" id="btnEyeCare" data-i18n-title="护眼模式（深色反色）" title="护眼模式（深色反色）">🌙</button>
+            <button class="icon-btn wide" id="btnEyeCare" data-i18n-title="护眼模式（深色反色）" title="护眼模式（深色反色）" aria-label="护眼模式"><i class="ri-moon-line remix-icon" aria-hidden="true"></i></button>
             <span class="sep"></span>
             <div class="hl-colors" id="hlColors" title="高亮颜色">
               <button class="hl-dot" data-color="#ffe74a" style="background:#ffe74a"></button>
@@ -269,30 +277,26 @@
               <button class="hl-dot" data-color="#ff9ad5" style="background:#ff9ad5"></button>
               <button class="hl-dot" data-color="#ffb27a" style="background:#ffb27a"></button>
             </div>
-            <button class="btn" id="btnStickyMode" data-i18n="📌 便利贴" data-i18n-title="在页面上放置便利贴" title="在页面上放置便利贴">📌 便利贴</button>
+            <button class="btn" id="btnStickyMode" data-i18n-title="在页面上放置便利贴" title="在页面上放置便利贴" aria-label="放置便利贴"><i class="ri-pushpin-line remix-icon" aria-hidden="true"></i><span data-i18n="便利贴">便利贴</span></button>
             <div id="exportShare" class="export-share">
-              <button class="icon-btn wide" id="btnExportShare" data-i18n-title="分享 / 导出" title="分享 / 导出" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle>
-                  <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"></path>
-                </svg>
-              </button>
+              <button class="icon-btn wide" id="btnExportShare" data-i18n-title="分享 / 导出" title="分享 / 导出" aria-label="分享 / 导出" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu"><i class="ri-share-forward-line remix-icon" aria-hidden="true"></i></button>
             </div>
           </div>
         </div>
         <div id="outlinePanel" class="hidden">
           <div class="op-head">
-            <span>📑 <span data-i18n="目录">目录</span></span>
-            <button class="icon-btn" id="btnOutlineClose" data-i18n-title="收起目录" title="收起目录">✕</button>
+            <span><i class="ri-file-list-3-line remix-icon" aria-hidden="true"></i> <span data-i18n="目录">目录</span></span>
+            <button class="icon-btn" id="btnOutlineClose" data-i18n-title="收起目录" title="收起目录" aria-label="收起目录"><i class="ri-close-line remix-icon" aria-hidden="true"></i></button>
           </div>
           <div id="outlineList" class="outline-list"></div>
         </div>
         <div id="pdfScroll">
           <div id="pdfPages"></div>
         </div>
+        <div id="readerPanelResizer" role="separator" aria-orientation="vertical" data-i18n-title="拖动调整论文与笔记宽度" title="拖动调整论文与笔记宽度" tabindex="0"></div>
         <aside id="readerPanel">
           <div class="tabs">
-            <button class="icon-btn" id="btnTogglePanel" data-i18n-title="收起 / 展开右侧面板" title="收起 / 展开右侧面板" aria-expanded="true">⇥</button>
+            <button class="icon-btn" id="btnTogglePanel" data-i18n-title="收起 / 展开右侧面板" title="收起 / 展开右侧面板" aria-label="收起右侧面板" aria-expanded="true"><i class="ri-sidebar-fold-line remix-icon" aria-hidden="true"></i></button>
             <button class="tab active" data-tab="info" data-i18n="信息">信息</button>
             <button class="tab" data-tab="annots"><span data-i18n="批注">批注</span> <span class="badge" id="annotCount">0</span></button>
             <button class="tab" data-tab="notes" data-i18n="笔记">笔记</button>
@@ -311,7 +315,7 @@
             <div class="field"><label data-i18n="摘要">摘要</label><textarea id="metaAbstract" rows="5"></textarea></div>
             <div class="field-actions">
               <button class="btn btn-primary" id="btnSaveMeta" data-i18n="保存信息">保存信息</button>
-              <button class="btn" id="btnOpenFolder" data-i18n="📁 文件" data-i18n-title="在文件管理器中显示" title="在文件管理器中显示">📁 文件</button>
+              <button class="btn" id="btnOpenFolder" data-i18n="文件" data-i18n-title="在文件管理器中显示" title="在文件管理器中显示">文件</button>
               <button class="btn btn-danger" id="btnDeletePaper" data-i18n="删除">删除</button>
             </div>
           </div>
@@ -320,10 +324,11 @@
           </div>
           <div class="tab-page hidden" id="tab-notes">
             <div class="reader-notes-toolbar">
-              <button class="btn small btn-primary" id="readerNewNote" data-i18n="＋ 关联新笔记">＋ 关联新笔记</button>
-              <button class="btn small" id="readerNewPrimaryNote" data-i18n="＋ 论文主笔记">＋ 论文主笔记</button>
+              <button class="btn small btn-primary" id="readerNewNote" data-i18n="关联新笔记">关联新笔记</button>
+              <button class="btn small" id="readerNewPrimaryNote" data-i18n="论文主笔记">论文主笔记</button>
               <button class="btn small" id="readerLinkNote" data-i18n="关联已有笔记">关联已有笔记</button>
               <button class="btn small" id="readerAllNotes" data-i18n="全部笔记">全部笔记</button>
+              <button class="btn small" id="readerNoteFocus" data-i18n="笔记专注" data-i18n-title="隐藏论文，专注编辑；再次点击返回双栏" title="隐藏论文，专注编辑；再次点击返回双栏">笔记专注</button>
             </div>
             <div id="readerLinkedNotes" class="reader-linked-notes"></div>
             <div id="readerNotesEmpty" class="notes-empty" data-i18n="还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。">还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。</div>
@@ -335,10 +340,10 @@
               <div id="refsDownloadFailuresList"></div>
             </details>
             <div class="refs-actions">
-              <button class="btn small" id="btnFetchReferences" data-i18n="📤 抓取引用（参考文献）" data-i18n-title="解析参考文献段落，经 DOI / arXiv / 标题网络检索匹配进库" title="解析参考文献段落，经 DOI / arXiv / 标题网络检索匹配进库">📤 抓取引用（参考文献）</button>
-              <button class="btn small" id="btnFetchCitations" data-i18n="📥 抓取被引" data-i18n-title="从 Semantic Scholar 抓取谁引用了本文（失败自动回退 OpenAlex）" title="从 Semantic Scholar 抓取谁引用了本文（失败自动回退 OpenAlex）">📥 抓取被引</button>
-              <button class="btn small" id="btnAutoMatch" data-i18n="🧩 离线匹配" data-i18n-title="解析参考文献段落，与库内论文离线匹配" title="解析参考文献段落，与库内论文离线匹配">🧩 离线匹配</button>
-              <button class="btn small" id="btnManualLink" data-i18n="➕ 手动关联" data-i18n-title="手动添加“本文引用了库内某论文”" title="手动添加“本文引用了库内某论文”">➕ 手动关联</button>
+              <button class="btn small" id="btnFetchReferences" data-i18n="抓取引用（参考文献）" data-i18n-title="解析参考文献段落，经 DOI / arXiv / 标题网络检索匹配进库" title="解析参考文献段落，经 DOI / arXiv / 标题网络检索匹配进库">抓取引用（参考文献）</button>
+              <button class="btn small" id="btnFetchCitations" data-i18n="抓取被引" data-i18n-title="从 Semantic Scholar 抓取谁引用了本文（失败自动回退 OpenAlex）" title="从 Semantic Scholar 抓取谁引用了本文（失败自动回退 OpenAlex）">抓取被引</button>
+              <button class="btn small" id="btnAutoMatch" data-i18n="离线匹配" data-i18n-title="解析参考文献段落，与库内论文离线匹配" title="解析参考文献段落，与库内论文离线匹配">离线匹配</button>
+              <button class="btn small" id="btnManualLink" data-i18n="手动关联" data-i18n-title="手动添加“本文引用了库内某论文”" title="手动添加“本文引用了库内某论文”">手动关联</button>
             </div>
             <div id="refsProgress" class="refs-progress hidden" aria-live="polite">
               <div class="rp-head">
@@ -354,8 +359,8 @@
               <div id="refsUnresolvedList"></div>
             </details>
             <h4 class="ref-h">
-              <span><span data-i18n="📤 本文引用的（参考文献）">📤 本文引用的（参考文献）</span><span class="badge" id="refOutCount">0</span></span>
-              <button class="btn small hidden" id="btnDlAllOut" data-i18n="⏬ 全部下载" data-i18n-title="一键下载全部未入库参考文献（arXiv / 开放获取来源）" title="一键下载全部未入库参考文献（arXiv / 开放获取来源）">⏬ 全部下载</button>
+              <span><span data-i18n="本文引用的（参考文献）">本文引用的（参考文献）</span><span class="badge" id="refOutCount">0</span></span>
+              <button class="btn small hidden" id="btnDlAllOut" data-i18n="全部下载" data-i18n-title="一键下载全部未入库参考文献（arXiv / 开放获取来源）" title="一键下载全部未入库参考文献（arXiv / 开放获取来源）">全部下载</button>
             </h4>
             <div class="ref-panel-controls">
               <input id="refOutSearch" type="search" data-i18n-ph="搜索参考文献…" placeholder="搜索参考文献…">
@@ -366,8 +371,8 @@
             <div id="refOutList" class="ref-list"></div>
             <div id="refOutExt" class="ref-list ext"></div>
             <h4 class="ref-h">
-              <span><span data-i18n="📥 引用本文的（被引）">📥 引用本文的（被引）</span><span class="badge" id="refInCount">0</span></span>
-              <button class="btn small hidden" id="btnDlAllIn" data-i18n="⏬ 全部下载" data-i18n-title="一键下载全部未入库被引文献（arXiv / 开放获取来源）" title="一键下载全部未入库被引文献（arXiv / 开放获取来源）">⏬ 全部下载</button>
+              <span><span data-i18n="引用本文的（被引）">引用本文的（被引）</span><span class="badge" id="refInCount">0</span></span>
+              <button class="btn small hidden" id="btnDlAllIn" data-i18n="全部下载" data-i18n-title="一键下载全部未入库被引文献（arXiv / 开放获取来源）" title="一键下载全部未入库被引文献（arXiv / 开放获取来源）">全部下载</button>
             </h4>
             <div class="ref-panel-controls">
               <input id="refInSearch" type="search" data-i18n-ph="搜索被引论文…" placeholder="搜索被引论文…">
@@ -398,10 +403,11 @@
     <button class="hl-dot" data-color="#ff9ad5" style="background:#ff9ad5" data-i18n-title="粉色高亮" title="粉色高亮"></button>
     <button class="hl-dot" data-color="#ffb27a" style="background:#ffb27a" data-i18n-title="橙色高亮" title="橙色高亮"></button>
     <span class="sep"></span>
-    <button id="selComment" data-i18n-title="高亮并添加批注" title="高亮并添加批注">💬</button>
-    <button id="selToNote" data-i18n-title="摘录到当前论文笔记并保留页码链接" title="摘录到当前论文笔记并保留页码链接">↗</button>
-    <button id="selSearch" data-i18n-title="在本文中搜索选中文字" title="在本文中搜索选中文字">🔍</button>
-    <button id="selCopy" data-i18n-title="复制文本" title="复制文本">⧉</button>
+    <button id="selComment" data-i18n-title="高亮并添加批注" title="高亮并添加批注" aria-label="高亮并添加批注"><i class="ri-chat-1-line remix-icon" aria-hidden="true"></i></button>
+    <button id="selToNote" data-i18n-title="引用到笔记：保留高亮与原文链接，不移动输入焦点" title="引用到笔记：保留高亮与原文链接，不移动输入焦点" aria-label="引用到笔记"><i class="ri-share-box-line remix-icon" aria-hidden="true"></i></button>
+    <button id="selToNoteWrite" data-i18n-title="引用并续写：插入高亮证据后立即写想法" title="引用并续写：插入高亮证据后立即写想法" aria-label="引用并续写"><i class="ri-pencil-line remix-icon" aria-hidden="true"></i></button>
+    <button id="selSearch" data-i18n-title="在本文中搜索选中文字" title="在本文中搜索选中文字" aria-label="搜索选中文字"><i class="ri-search-line remix-icon" aria-hidden="true"></i></button>
+    <button id="selCopy" data-i18n-title="复制文本" title="复制文本" aria-label="复制文本"><i class="ri-file-copy-line remix-icon" aria-hidden="true"></i></button>
   </div>
 
   <!-- 点击已有高亮时的操作菜单 -->
@@ -415,6 +421,7 @@
       <button class="hl-dot" type="button" data-color="#ffb27a" style="background:#ffb27a" data-i18n-title="橙色高亮" title="橙色高亮"></button>
     </div>
     <button id="highlightMenuComment" class="highlight-menu-action" type="button" data-i18n="添加或编辑批注">添加或编辑批注</button>
+    <button id="highlightMenuToNote" class="highlight-menu-action" type="button" data-i18n="引用到当前笔记">引用到当前笔记</button>
     <button id="highlightMenuDelete" class="highlight-menu-action danger" type="button" data-i18n="删除高亮">删除高亮</button>
   </div>
 
@@ -441,9 +448,9 @@
   <!-- 统一导入对话框：链接 / 拖拽文件 / 选择文件 -->
   <div id="importModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="📥 导入论文">📥 导入论文</h3>
+      <h3 data-i18n="导入论文">导入论文</h3>
       <div id="importDrop" class="import-drop" tabindex="0">
-        <div class="import-drop-icon">📂</div>
+        <div class="import-drop-icon"><i class="ri-folder-open-line remix-icon" aria-hidden="true"></i></div>
         <div data-i18n="把 PDF 拖到这里，或点击选择文件">把 PDF 拖到这里，或点击选择文件</div>
         <div class="import-drop-sub" data-i18n="支持多选；内容相同的论文会自动复用，疑似重复会请你确认">支持多选；内容相同的论文会自动复用，疑似重复会请你确认</div>
       </div>
@@ -462,7 +469,7 @@
   <!-- 存储位置设置 -->
   <div id="settingsModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="⚙ 存储设置">⚙ 存储设置</h3>
+      <h3 data-i18n="存储设置">存储设置</h3>
       <div class="storage-setting">
         <label for="settingsLibraryDir" data-i18n="论文 PDF 下载目录">论文 PDF 下载目录</label>
         <div class="storage-path-row">
@@ -489,7 +496,7 @@
   <!-- 浏览器插件连接信息对话框 -->
   <div id="extModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="🧩 浏览器插件（Chrome / Edge）">🧩 浏览器插件（Chrome / Edge）</h3>
+      <h3 data-i18n="浏览器插件（Chrome / Edge）">浏览器插件（Chrome / Edge）</h3>
       <p class="modal-tip" data-i18n="在 arXiv 或论文 PDF 页面点击插件图标，即可把论文一键下载入库（类似 Zotero Connector）。插件会自动发现并连接桌面端，无需桌面端确认或填写 API Key；弹窗会显示连接进度，并可选择目标论文库。">在 arXiv 或论文 PDF 页面点击插件图标，即可把论文一键下载入库（类似 Zotero Connector）。插件会自动发现并连接桌面端，无需桌面端确认或填写 API Key；弹窗会显示连接进度，并可选择目标论文库。</p>
       <div class="ext-conn">
         <div class="ext-conn-row">
@@ -511,7 +518,7 @@
         <li data-i18n="点击工具栏插件图标，等待自动连接完成，选择目标论文库后保存">点击工具栏插件图标，等待自动连接完成，选择目标论文库后保存</li>
       </ol>
       <div class="modal-actions">
-        <button class="btn" id="extOpenFolder" data-i18n="📂 打开插件目录">📂 打开插件目录</button>
+        <button class="btn" id="extOpenFolder" data-i18n="打开插件目录">打开插件目录</button>
         <button class="btn btn-primary" id="extClose" data-i18n="关闭">关闭</button>
       </div>
     </div>
@@ -520,15 +527,15 @@
   <!-- 库外发现：经典先驱 / 衍生新作（基于全库参考文献与被引重叠） -->
   <div id="discoverModal" class="modal hidden">
     <div class="modal-card discover-card">
-      <h3 data-i18n="🧭 库外发现">🧭 库外发现</h3>
+      <h3 data-i18n="库外发现">库外发现</h3>
       <p class="modal-tip" data-i18n="汇总整个论文库的参考文献与被引重叠，找出库外的高关联论文。">汇总整个论文库的参考文献与被引重叠，找出库外的高关联论文。</p>
       <div class="disc-cols">
         <div class="disc-col">
-          <h4><span data-i18n="🏛 经典先驱">🏛 经典先驱</span><span class="disc-hint" data-i18n="被库内多篇共同引用">被库内多篇共同引用</span></h4>
+          <h4><span data-i18n="经典先驱">经典先驱</span><span class="disc-hint" data-i18n="被库内多篇共同引用">被库内多篇共同引用</span></h4>
           <div class="disc-list" id="discPriorList"></div>
         </div>
         <div class="disc-col">
-          <h4><span data-i18n="🌱 衍生新作">🌱 衍生新作</span><span class="disc-hint" data-i18n="同时引用库内多篇">同时引用库内多篇</span></h4>
+          <h4><span data-i18n="衍生新作">衍生新作</span><span class="disc-hint" data-i18n="同时引用库内多篇">同时引用库内多篇</span></h4>
           <div class="disc-list" id="discDerivativeList"></div>
         </div>
       </div>
@@ -541,7 +548,7 @@
   <!-- 手动关联对话框 -->
   <div id="linkModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="➕ 添加引用关联">➕ 添加引用关联</h3>
+      <h3 data-i18n="添加引用关联">添加引用关联</h3>
       <p class="modal-tip" id="linkModalTip" data-i18n="选择当前论文引用的论文：">选择当前论文引用的论文：</p>
       <input id="linkSearch" type="search" data-i18n-ph="搜索库内论文…" placeholder="搜索库内论文…">
       <div id="linkCandidates" class="link-candidates"></div>
@@ -554,7 +561,7 @@
   <!-- 新建论文库对话框 -->
   <div id="libModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="📚 新建论文库">📚 新建论文库</h3>
+      <h3 data-i18n="新建论文库">新建论文库</h3>
       <p class="modal-tip" data-i18n="不同论文库共享同一论文存储：同一篇论文只保存一份，跨库复用。">不同论文库共享同一论文存储：同一篇论文只保存一份，跨库复用。</p>
       <input id="libNameInput" type="text" data-i18n-ph="论文库名称，如：Transformer 精读" placeholder="论文库名称，如：Transformer 精读">
       <textarea id="libDescInput" rows="2" data-i18n-ph="简介（可选）：这个库收录什么主题的论文？" placeholder="简介（可选）：这个库收录什么主题的论文？" style="margin-top:8px"></textarea>
@@ -570,7 +577,7 @@
   <!-- 删除论文库确认对话框：输入完整名称才允许删除 -->
   <div id="libDeleteModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="🗑 删除论文库">🗑 删除论文库</h3>
+      <h3 data-i18n="删除论文库">删除论文库</h3>
       <p class="modal-tip" id="libDeleteTip"></p>
       <input id="libDeleteInput" type="text" autocomplete="off">
       <div class="modal-actions">
@@ -583,7 +590,7 @@
   <!-- 导入冲突确认对话框 -->
   <div id="conflictModal" class="modal hidden">
     <div class="modal-card">
-      <h3 data-i18n="⚠️ 发现疑似重复论文">⚠️ 发现疑似重复论文</h3>
+      <h3 data-i18n="发现疑似重复论文">发现疑似重复论文</h3>
       <p class="modal-tip" id="conflictTip"></p>
       <div id="conflictList" class="link-candidates"></div>
       <div class="modal-actions">
@@ -594,14 +601,27 @@
     </div>
   </div>
 
+  <!-- 应用内统一确认对话框 -->
+  <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="modal-card confirm-card">
+      <div class="confirm-symbol" aria-hidden="true"><i class="ri-error-warning-line remix-icon"></i></div>
+      <h3 id="confirmTitle" data-i18n="确认操作">确认操作</h3>
+      <p class="modal-tip" id="confirmMessage"></p>
+      <div class="modal-actions">
+        <button class="btn" id="confirmCancel" data-i18n="取消">取消</button>
+        <button class="btn btn-danger" id="confirmGo" data-i18n="确定">确定</button>
+      </div>
+    </div>
+  </div>
+
   <div id="exportMenu" class="export-menu hidden" role="menu" aria-labelledby="btnExportShare">
-    <button id="btnExportRenderedPdf" role="menuitem" data-i18n-title="将高亮与批注渲染到右侧空白区域" title="将高亮与批注渲染到右侧空白区域"><span aria-hidden="true">▧</span><span data-i18n="渲染 PDF">渲染 PDF</span></button>
-    <button id="btnExportPackage" role="menuitem" data-i18n-title="导出 PDF 与批注包" title="导出 PDF 与批注包"><span aria-hidden="true">⇪</span><span data-i18n="打包">打包</span></button>
+    <button id="btnExportRenderedPdf" role="menuitem" data-i18n-title="将高亮与批注渲染到右侧空白区域" title="将高亮与批注渲染到右侧空白区域"><i class="ri-file-pdf-2-line remix-icon" aria-hidden="true"></i><span data-i18n="渲染 PDF">渲染 PDF</span></button>
+    <button id="btnExportPackage" role="menuitem" data-i18n-title="导出 PDF 与批注包" title="导出 PDF 与批注包"><i class="ri-upload-2-line remix-icon" aria-hidden="true"></i><span data-i18n="打包">打包</span></button>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
-  <!-- 论文库标志 emoji 选择弹层 -->
+  <!-- 论文库标志选择弹层（沿用旧数据值，显示 Remix Icon） -->
   <div id="emojiPicker" class="emoji-picker hidden"></div>
 </div>
 <script type="module" src="app.js"></script>

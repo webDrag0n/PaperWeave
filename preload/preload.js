@@ -96,6 +96,17 @@ contextBridge.exposeInMainWorld('paperweave', {
     return () => ipcRenderer.removeListener('refs:progress', listener);
   },
 
+  // 自定义无边框窗口控制
+  windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+  windowState: () => ipcRenderer.invoke('window:getState'),
+  windowClose: () => ipcRenderer.invoke('window:close'),
+  onWindowStateChanged: (cb) => {
+    const listener = (e, state) => cb(state);
+    ipcRenderer.on('window:state', listener);
+    return () => ipcRenderer.removeListener('window:state', listener);
+  },
+
   // 自测钩子
   selftestReport: (report) => ipcRenderer.invoke('selftest:report', report),
   selftestSampleDir: () => ipcRenderer.invoke('selftest:sampleDir'),

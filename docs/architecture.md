@@ -11,7 +11,7 @@ PaperWeave 是本地优先的桌面论文阅读器：阅读与批注 PDF，自�
 1. **本地优先**：论文、批注、笔记全部落在本机 JSON 与 PDF 文件中，无账号、无遥测、无云端。
 2. **Agent 一等公民**：界面能做的事，agent 通过本地 HTTP API 或 MCP 也能做，两条入口共用同一业务实现。
 3. **零构建前端**：渲染进程是原生 ES Module，改完刷新即可，没有打包器和转译步骤。
-4. **依赖极少**：运行时依赖只有 `pdfjs-dist` 与 `three`；MCP Server 和浏览器插件零依赖。
+4. **依赖本地打包**：运行时依赖为 `pdfjs-dist`、`three`、`katex`、`mermaid`、`dompurify` 与 `remixicon`，全部离线加载；MCP Server 和浏览器插件零依赖。新增依赖必须明确评审，不引入构建步骤或 CDN。
 
 ## 2. 运行形态
 
@@ -54,7 +54,8 @@ flowchart LR
 
 | 文件 | 职责 |
 | --- | --- |
-| `main.js` | 入口。注册 `app://` 协议、IPC 通道、启动 Agent API、迁移与配置数据目录、自测钩子 |
+| `main.js` | 入口。注册 `app://` 协议、IPC 通道、启动 Agent API、迁移与配置数据目录、自测钩子；创建无边框主窗口并同步最大化状态 |
+| `window-controls.js` | 自定义窗口控制 IPC：仅当前存活窗口可执行最小化、最大化切换、状态读取与关闭，拒绝其他或已销毁窗口 |
 | `store.js` | `Store` 类：JSON 文件读写、多论文库、全局论文与关系统计、引用边、批注、全局笔记与主笔记同步、字段迁移、存储目录复制 |
 | `service.js` | `createService(store, opts)`：导入与去重、冲突处理、引用抓取、引用下载与失败记录、导入后自动抓取队列 |
 | `importer.js` | 用 pdf.js（Node legacy 构建）提取标题、作者、DOI、摘要、参考文献段落；PDF 按内容哈希落盘 |
@@ -73,16 +74,17 @@ flowchart LR
 | `index.html` | 全部静态 DOM、CSP、importmap（`three`、`pdfjs` 指向 `vendor/`） |
 | `app.js` | 界面控制器：全局 `state`、视图切换、论文库 / 阅读器 / 图谱 / 笔记视图的事件与渲染 |
 | `bridge.js` | 桥接层：导出 `bridge` 与 `isWeb`；包含完整的网页版数据实现 |
-| `notes.js` | 全局笔记中心与阅读器关联笔记工作流，复用同一编辑实例 |
-| `note-editor.js` | Markdown 编辑、补全、即时预览、草稿、串行自动保存与修订冲突处理 |
-| `pdfviewer.js` | `PdfViewer`：pdf.js 渲染、懒加载、缩放、文本层选区、高亮与便利贴、正文引用命中 |
+| `notes.js` | 全局笔记中心与阅读器关联笔记工作流、证据反链、复用同一编辑实例 |
+| `note-editor.js` | 单画布 Markdown Live Preview、按行／块编辑、补全、草稿、串行自动保存与修订冲突处理 |
+| `pdfviewer.js` | `PdfViewer`：pdf.js 渲染、懒加载、缩放、文本层选区、高亮与便利贴、正文引用命中、按批注 ID 精确定位 |
 | `pdf-export.js` | 将原页、高亮、便利贴与右侧批注栏合成为图像页面，调用共享 PDF 写入器导出 |
 | `citation-popup.js` | `CitationPopup`：正文引用悬浮卡片 |
 | `graph.js` | `GraphView`：three.js 场景、力导向布局、网络 / 时间线两种模式、选中与多选高亮 |
 | `graph-layout.js` | 纯函数：时间线年份布局 `computeTimelineLayout`、上下游谱系 `collectLineageIds` |
 | `similarity.js` | 纯函数：文献耦合 × 同被引相似度、库外发现聚合 |
-| `markdown.js` | 笔记与批注 Markdown 渲染、稳定内链、页码链接和源行定位 |
+| `markdown.js` | Markdown、KaTeX、表格与任务渲染，Mermaid 异步 hydrate，稳定内链、页码／证据链接、源行定位与 DOMPurify 白名单清洗 |
 | `i18n.js` | 中英双语字典与 `t()` / `tf()` / `applyI18n()` |
+| `icons.js`、`confirm.js` | Remix Icon 内联标记与应用内统一确认对话框 |
 | `pdfmeta.js`、`refs-web.js`、`citation-index.js` | 主进程 `importer.js`、`refs.js`、`citation-index.js` 的网页版镜像（见第 8 节） |
 | `selftest.js` | 端到端自测用例，仅在 `?selftest=1` 时动态加载 |
 
@@ -95,7 +97,7 @@ flowchart LR
 | `extension/` | PaperWeave Connector（Manifest V3），随应用分发 |
 | `agents/` | `AGENTS.md`：Agent 接口契约；`BOOTSTRAP.md`：跨宿主安装引导，均随应用分发 |
 | `.agents/skills/paperweave/` | 开放标准 `SKILL.md`：论文管理与科研工作流，随应用分发 |
-| `vendor/` | pdf.js 与 three.js 的发行文件，由 `node_modules` 原样复制 |
+| `vendor/` | pdf.js、three.js、KaTeX、Mermaid、DOMPurify 与 Remix Icon 的发行文件，由 `node_modules` 原样复制 |
 | `tools/` | 开发服务器、测试运行器、打包脚本 |
 | `assets/` | 应用图标与自测用样例 PDF |
 
@@ -217,10 +219,11 @@ PDF 高亮点击由 `PdfViewer` 按页面百分比坐标命中，`app.js` 展示
 ### 5.7 全局笔记编辑与关联
 
 - 全局笔记中心与阅读器共用 `NoteEditor` 实例，切换入口时保留草稿。编辑器以 700ms 防抖串行保存，切换笔记或视图前 flush；未确认落盘的草稿保存在本机 localStorage。
+- 编辑器是单画布 Live Preview：普通行只编辑当前行，代码、公式、Mermaid、表格、引用与 HTML 组件按块编辑，离开后增量渲染；Markdown 源码仍是唯一正文，不保存 HTML 副本。任务可在渲染态直接勾选，源行号按整篇文档计算。
 - `revision` 做乐观并发控制。只有关联元数据变化时可重基，标题或正文冲突时保留本地草稿并提供对方版本、保留我的版本和另存副本，不静默覆盖。旧 `Paper.notes` 写入保持最后写入生效，同时递增主笔记修订号。
-- `[[`、 `@`、`/` 分别触发笔记、论文和 Markdown 命令补全；中文输入法组合期间不接受补全。即时预览复用转义后的 Markdown 渲染，内部链接使用稳定 id 和可选页码，原始 HTML 不进入 DOM。
+- `[[`、 `@`、`/` 分别触发笔记、论文和格式命令补全；中文输入法组合期间不接受补全。KaTeX 同步渲染，Mermaid 离开源码块后本地异步渲染，错误保留源码。原始 HTML 与 Mermaid SVG 经 DOMPurify 白名单清洗，禁止脚本、框架、事件属性、危险 URL 与任意 CSS。
 - 本地联想按词汇、共同论文、共同标签、已有双链与引用邻接计算并显示原因，不联网、不自动建立关联。正式论文关联与正文提及、引用边是三种不同语义。
-- PDF 选文可追加为带页码论文链接的摘录；高亮和便利贴仍是独立批注数据。批注包格式不变，仅携带主笔记，不携带其他独立关联笔记。
+- PDF 选文可创建／复用高亮并追加原文快照，证据链接保存 `paperId + annotationId`，不复制坐标或双向引用副本；反链从笔记正文解析。点击高亮定位笔记块，点击笔记来源按批注 ID 和 quads 精确定位 PDF；删除高亮后快照保留。旧 `#page` 链接兼容，批注包格式不变。
 
 ## 6. Agent 接口层
 
@@ -264,7 +267,7 @@ MCP 握手通过 `instructions` 提供科研助理的取证规则，`tools` 执�
 
 | 决策 | 理由 | 代价 |
 | --- | --- | --- |
-| 渲染进程用原生 ES Module 与 importmap，不引入打包器 | 改动即时生效，贡献门槛低，产物可直接阅读 | 没有类型检查与 tree-shaking；第三方库必须以文件形式放入 `vendor/` |
+| 渲染进程用原生 ES Module 与 importmap，不引入打包器 | 改动即时生效，贡献门槛低，产物可直接阅读 | 没有类型检查与 tree-shaking；第三方库必须以文件形式放入 `vendor/`，Mermaid 完整图表 chunks 增加包体 |
 | 自定义 `app://` 协议加载页面 | `file://` 下 ES Module 与 fetch 受限 | 需要自行处理路径安全 |
 | IPC 与 HTTP 共用 `service.js` | 界面与 agent 行为一致，测试一处覆盖两处 | 业务层不能依赖窗口或界面状态 |
 | JSON 文件存储，全量重写 | 无原生依赖，跨平台打包简单，数据可人工检查与备份 | 不适合超大论文库，无并发写入保护 |

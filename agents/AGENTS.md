@@ -169,7 +169,7 @@ PaperWeave Connector 无需用户手动复制令牌或确认授权：插件自�
 
 ```bash
 curl http://127.0.0.1:24680/api/ping
-# {"ok":true,"name":"PaperWeave","version":"1.8.2","api":11}
+# {"ok":true,"name":"PaperWeave","version":"2.0.0","api":11}
 ```
 
 ---
@@ -219,7 +219,7 @@ curl http://127.0.0.1:24680/api/ping
 {
   "id": "n_m3k9x2abcd",
   "title": "Transformer 阅读综述",
-  "content": "# Markdown 正文\n见 [[n_other|另一篇笔记]] 与 [[p_m3k9x2abcd#page=3|论文第 3 页]]",
+  "content": "# Markdown 正文\n见 [[n_other|另一篇笔记]]、[[p_m3k9x2abcd#page=3|论文第 3 页]] 与 [[p_m3k9x2abcd#ann=a_kd82jf9s|第 3 页证据]]",
   "paperIds": ["p_m3k9x2abcd"],      // 多对多论文关联，不是引用边
   "tags": ["transformer"],
   "revision": 2,                       // 标题、正文、标签或关联变化时递增
@@ -230,6 +230,8 @@ curl http://127.0.0.1:24680/api/ping
 ```
 
 `notes.json` 是正文权威来源；`Paper.notes` 始终是 `primaryNoteId` 所指主笔记的兼容镜像。旧论文接口读写 `notes` 会自动创建或更新主笔记。关联已有笔记不会自动成为主笔记，需显式 `primary=1`。解除关联只移除 `paperIds`，不删除正文、论文、批注或引用边。
+
+笔记内链支持 `#page=<页码>` 与 `#ann=<annotationId>` 两种论文定位方式。后者用于界面中的高亮 ↔ 证据块双向定位；正文同时保留原文快照，批注被删除后内容仍可读取。新增链接不改变 HTTP/MCP 数据字段或 API 版本。
 
 ### Annotation（批注）
 
@@ -262,7 +264,7 @@ curl http://127.0.0.1:24680/api/ping
 
 ```bash
 curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/status
-# {"ok":true,"data":{"version":"1.8.2","papers":6,"links":9,"annotations":3,"libraryDir":"..."}}
+# {"ok":true,"data":{"version":"2.0.0","papers":6,"links":9,"annotations":3,"libraryDir":"..."}}
 ```
 
 ### 3.2 论文库（多库管理，0.8.0+）
@@ -426,6 +428,8 @@ curl -H "X-PaperWeave-Token: $TOKEN" http://127.0.0.1:24680/api/graph
 
 | API 版本 | PaperWeave | 变更 |
 | --- | --- | --- |
+| 11（HTTP 不变） | 2.0.0 | GUI：Material You 与纯白亮色主题、Remix Icon、论文卡片操作精简、论文库边栏星标布局、新应用图标与无边框自定义窗口；新增窗口控制 IPC（仅界面内部，HTTP/MCP 不变）；MCP Server 显示版本同步至 2.0.0 |
+| 11（HTTP 不变） | 1.9.0 | GUI：论文—笔记可调双栏与专注模式、批注 ID 证据快照及双向定位、单画布 Markdown Live Preview、KaTeX／Mermaid／安全 HTML；修复宽度重绘与跳页竞态；MCP Server 显示版本同步至 1.9.0 |
 | 11（HTTP 不变） | 1.8.2 | GUI：修复打开论文并恢复阅读位置时根页面连带滚动导致的顶栏裁切；窗口菜单栏在创建时隐藏 |
 | 11（HTTP 不变） | 1.8.1 | GUI：笔记中心新增返回论文库的明确退出入口；Windows JSON 原子写入遇短暂文件锁时有限退避重试 |
 | 11 | 1.8.0 | 新增全局独立笔记、主笔记 `primaryNoteId` 兼容镜像、多论文关联与解除、最近删除／恢复、修订冲突 409；MCP 增至 43 个工具并新增全局笔记 Resources；GUI 新增笔记中心、双链反链、自动补全、即时预览与本地联想 |

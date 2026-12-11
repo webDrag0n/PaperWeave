@@ -6,6 +6,43 @@
 
 ## [未发布]
 
+## [2.0.0] - 2026-12-11
+
+API 版本保持 v11（HTTP / MCP 契约不变）。
+
+### 变更
+
+- 全界面统一为 Material You / Material 3 视觉体系：紫色色彩角色、大圆角色面、胶囊控件与轻柔阴影，覆盖论文库、阅读器、图谱、笔记和弹窗，并保留明暗双主题。
+- 亮色模式改为纯白主背景；论文卡片移除重复的“阅读”和“引用”按钮，保留带文字的“关系 / 匹配 / 删除”操作，删除按钮改用更醒目的警示红。
+- 论文库边栏卡片仅在篇数与关联数所在行保留收藏星标；名称编辑与删除统一由顶部横幅入口完成，长标题随卡片宽度换行并保留边缘间隔。
+- 界面小图标统一为本地打包的 Remix Icon，功能按钮优先显示文字；论文、笔记删除及批量下载、草稿恢复统一使用应用内确认弹窗。
+- 应用与插件图标统一更换为 `PaperWeaveIcon.png`，旧图标资源移除；Windows 与 macOS 改用无边框自定义顶栏，支持拖动、最小化、最大化／还原和关闭，并随主题切换配色。
+
+### 修复
+
+- 修复笔记卡片中的长 URL、长英文串与关联论文标题偶尔撑出卡片的问题。
+
+## [1.9.0] - 2026-12-04
+
+API 版本保持 v11（HTTP / MCP 契约不变）。
+
+### 新增
+
+- 阅读器改为宽度可调的论文—笔记双栏工作台，支持纯阅读、并列精读与笔记专注；同一论文内证据跳转不再重载 PDF。
+- 选文可一键高亮并引用到笔记，也可插入证据后直接续写；笔记通过稳定批注 ID 保存原文快照，支持 PDF 高亮与笔记证据块双向精确定位，旧页码链接继续可用。
+- 笔记改为单画布 Markdown Live Preview：当前行或复杂块显示源码，离开后渲染；支持 LaTeX、Mermaid、表格、可勾选任务、图片、脚注和白名单安全 HTML 组件。
+- 公式、图表与 HTML 清洗能力全部本地打包，无 CDN；原始 HTML 禁止脚本、嵌入式框架、事件属性与危险 URL。
+
+### 变更
+
+- 阅读器打开论文时默认显示笔记面板；点击已有证据高亮定位笔记，右键仍可打开高亮编辑菜单。
+- 新增 KaTeX、Mermaid 与 DOMPurify 运行时依赖，保持无构建步骤；MCP Server 和浏览器插件仍为零依赖。
+
+### 修复
+
+- 跳页与证据定位先等待进行中的宽度适配重绘，避免打开论文或调整面板后立即跳转时被旧布局打断。
+- 多行粘贴时重建后续块源行号；保留 KaTeX 定位样式和 Mermaid `foreignObject` 节点文字，同时继续清洗危险 HTML/CSS。
+
 ## [1.8.2] - 2026-11-30
 
 API 版本保持 v11（HTTP / MCP 契约不变）。
@@ -236,7 +273,9 @@ API 版本 v5 → v6。[发布说明](docs/releases/v1.2.0.md)
 
 0.1.0 至 0.9.0 为更名前的 PaperGraph 阶段，没有对应标签，变更记录保留在 [`agents/AGENTS.md` 第 6 节](agents/AGENTS.md)。
 
-[未发布]: https://github.com/webDrag0n/PaperWeave/compare/v1.4.0...HEAD
+[未发布]: https://github.com/webDrag0n/PaperWeave/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/webDrag0n/PaperWeave/compare/v1.9.0...v2.0.0
+[1.9.0]: https://github.com/webDrag0n/PaperWeave/compare/v1.8.2...v1.9.0
 
 [1.4.0]: https://github.com/webDrag0n/PaperWeave/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/webDrag0n/PaperWeave/compare/v1.2.0...v1.3.0

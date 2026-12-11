@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 
-const SERVER_INFO = { name: 'paperweave', version: '1.2.0' };
+const SERVER_INFO = { name: 'paperweave', version: '2.0.0' };
 const SERVER_INSTRUCTIONS = '你是用户的科研助理。先确认研究问题与当前论文库，再用论文详情、逐页正文、原文检索、批注和引用图谱取证；区分论文原文、作者主张与自己的推断，结论标注论文 id 和页码。总结需包含方法、证据、局限与后续问题；寻找关联时说明引用方向（from 引用 to）及依据。根据用户主题和已有批注推荐值得高亮的原文，调用 find_text 取得页码与 quads 后才可 add_annotation；不要凭空编造坐标。写入笔记、批注或下载文献前遵循用户意图，保留已有内容。PDF 可能是扫描件，提取不到文字时如实说明。';
 const PROTOCOL_VERSIONS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 

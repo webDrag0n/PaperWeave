@@ -1,6 +1,7 @@
 // PaperWeave PDF 阅读器：pdf.js 渲染 + 文本层高亮 + 便利贴
 import * as pdfjs from 'pdfjs';
-import { renderMarkdown } from './markdown.js';
+import { icon as iconHtml } from './icons.js';
+import { renderMarkdown, hydrateMarkdown } from './markdown.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.mjs', import.meta.url).href;
 
@@ -84,6 +85,9 @@ export class PdfViewer {
       row.append(wrap, noteRail, noteLines);
       wrap.addEventListener('click', (ev) => {
         if (!this._onHighlightClick(ev, n, wrap)) this._onPageClick(ev, n, wrap);
+      });
+      wrap.addEventListener('contextmenu', ev => {
+        if (this._onHighlightClick(ev, n, wrap)) ev.preventDefault();
       });
       this.opts.pagesEl.appendChild(row);
       this.pages.push({
@@ -361,7 +365,7 @@ export class PdfViewer {
         icon.style.left = (a.x * 100) + '%';
         icon.style.top = (a.y * 100) + '%';
         icon.style.pointerEvents = 'auto';
-        icon.textContent = '📌';
+        icon.innerHTML = iconHtml('pushpin-fill');
         icon.title = a.comment || '便利贴';
         icon.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -427,6 +431,7 @@ export class PdfViewer {
     const rowHeight = Math.max(height, bottom + 8);
     p.row.style.height = rowHeight + 'px';
     p.noteLines.setAttribute('viewBox', `0 0 ${width + 220} ${rowHeight}`);
+    hydrateMarkdown(p.noteRail).catch(() => {});
   }
 
   async _renderPage(p, token = this._renderToken, scale = this.scale) {
@@ -729,26 +734,36 @@ export class PdfViewer {
     scrollEl.scrollTo({ top: Math.max(0, top), behavior });
   }
 
-  scrollToAnnotation(a) {
+  async scrollToAnnotation(a) {
     const p = this.pages[a.page - 1];
-    if (!p) return;
-    this._scrollPageIntoView(p, 'center', 'smooth');
-    // 闪烁提示
+    if (!p) return false;
+    await this.jumpToPage(a.page, 'auto');
+    if (p.renderTask) { try { await p.renderTask.promise; } catch (_) {} }
+    const q = a.type === 'highlight' && Array.isArray(a.quads) ? PdfViewer.normalizeQuads(a.quads)[0] : null;
+    const xRatio = q ? q.x + q.w / 2 : (a.x ?? 0.5);
+    const yRatio = q ? q.y : (a.y ?? 0.5);
+    const scrollEl = this.opts.scrollEl;
+    const rect = p.wrap.getBoundingClientRect();
+    const rootRect = scrollEl.getBoundingClientRect();
+    const top = scrollEl.scrollTop + rect.top - rootRect.top + yRatio * rect.height - scrollEl.clientHeight * 0.3;
+    const left = scrollEl.scrollLeft + rect.left - rootRect.left + xRatio * rect.width - scrollEl.clientWidth * 0.5;
+    scrollEl.scrollTo({ top: Math.max(0, top), left: Math.max(0, left), behavior: 'smooth' });
     setTimeout(() => {
       const boxes = p.hlLayer.querySelectorAll('.hl-box');
-      for (const b of boxes) {
-        if (b.title === (a.comment || a.text || '')) {
-          b.classList.add('flash');
-          setTimeout(() => b.classList.remove('flash'), 900);
-        }
+      for (const box of boxes) {
+        if (box.dataset.annotationId !== a.id) continue;
+        box.classList.add('flash');
+        setTimeout(() => box.classList.remove('flash'), 900);
       }
-    }, 450);
+    }, 350);
+    return true;
   }
 
   /* ---------------- 阅读辅助：跳页 / 目录 / 全文搜索 ---------------- */
 
   /** 跳转到指定页（页码从 1 开始），未渲染的页面先补渲染 */
   async jumpToPage(n, behavior = 'smooth') {
+    if (this.fitTask) await this.fitTask;
     const p = this.pages[n - 1];
     if (!p) return false;
     if (!p.rendered && !p.rendering) {
@@ -993,15 +1008,21 @@ export class PdfViewer {
   }
   /** 适应宽度：按当前容器宽度重算基准缩放（侧栏收起/展开后同样适用） */
   async fitWidth() {
-    if (this.page1Width) {
-      const avail = Math.max(420, this.opts.scrollEl.clientWidth - 260);
-      this.baseScale = avail / this.page1Width;
-    }
-    this._applyScale(this.baseScale);
-    await this.renderAll();
-    this.opts.scrollEl.scrollLeft = 0;
-    this.opts.onZoomChange && this.opts.onZoomChange(this.zoomRatio());
-    return this.zoomRatio();
+    if (this.fitTask) return this.fitTask;
+    const task = (async () => {
+      if (this.page1Width) {
+        const avail = Math.max(420, this.opts.scrollEl.clientWidth - 260);
+        this.baseScale = avail / this.page1Width;
+      }
+      this._applyScale(this.baseScale);
+      await this.renderAll();
+      this.opts.scrollEl.scrollLeft = 0;
+      this.opts.onZoomChange && this.opts.onZoomChange(this.zoomRatio());
+      return this.zoomRatio();
+    })();
+    this.fitTask = task;
+    try { return await task; }
+    finally { if (this.fitTask === task) this.fitTask = null; }
   }
   zoomRatio() { return this.scale / this.baseScale; }
 

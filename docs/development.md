@@ -4,7 +4,7 @@
 
 ## 环境准备
 
-- Node.js 18 或更高（当前开发与验证使用 24.x）与 npm。
+- Node.js 22.12 或更高（当前开发与验证使用 24.x）与 npm；该下限覆盖 Mermaid 的包引擎要求，应用运行时仍使用随仓库分发的浏览器文件。
 - Git。
 - 打包需要对应平台：Windows 安装包在 Windows 上构建，macOS 的 dmg 必须在 macOS 上构建，Linux 的 AppImage / deb 必须在 Linux 上构建。
 
@@ -30,6 +30,7 @@ export ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 | `npm run agentdoctest` | 校验跨 Agent 引导、Skill 与打包分发内容 |
 | `npm run notest` | 全局笔记迁移、关联、修订冲突、内链、补全与本地联想 |
 | `npm run pdfexporttest` | 校验渲染 PDF 的文件结构、页面尺寸与无效输入 |
+| `npm run windowtest` | 新图标资源、窗口最小化／最大化／关闭及非当前窗口拒绝路径 |
 | `npm run test:e2e` | 完整回归：`selftest` + `apitest` + `mcptest`，会启动 Electron |
 | `npm run pack` | 生成免安装目录，用于本地检查打包结果 |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | 构建发行物到 `release/` |
@@ -68,7 +69,7 @@ mcp/         MCP stdio Server（零依赖单文件，随应用分发）
 extension/   浏览器插件 PaperWeave Connector（随应用分发）
 agents/      AGENTS.md 接口契约与 BOOTSTRAP.md 跨宿主安装引导（随应用分发）
 .agents/skills/paperweave/  开放标准 Agent Skill（随应用分发）
-vendor/      pdf.js 与 three.js 发行文件
+vendor/      pdf.js、three.js、KaTeX、Mermaid、DOMPurify 与 Remix Icon 发行文件
 assets/      图标与自测样例 PDF
 tools/       开发服务器、测试运行器、打包脚本
 docs/        开发文档、设计记录、发布说明
@@ -84,7 +85,7 @@ docs/        开发文档、设计记录、发布说明
 - 主进程与 `tools/` 用 CommonJS；`renderer/` 与 `shared/` 用 ES Module。
 - 注释、界面文案、测试用例名称使用中文；标识符使用英文。
 - 注释说明原因与约束，不复述代码。
-- 不新增运行时依赖。确有必要时先开 Issue 讨论。
+- 不引入构建步骤或 CDN。新增运行时依赖必须先明确评审，并把浏览器发行文件原样复制到 `vendor/` 后离线加载；MCP Server 与浏览器插件仍保持零依赖。
 
 ## 修改指引
 
@@ -140,18 +141,21 @@ HTTP 接口、MCP 工具与文档是同一份契约的三个表现，必须一�
 - 运行 `npm run exttest`；手动验证时在 `chrome://extensions` 以开发者模式加载 `extension/` 目录。
 - 使用说明在 [`extension/README.md`](../extension/README.md)，行为变化时同步更新。
 
-### 升级 pdf.js 或 three.js
+### 升级本地打包依赖
 
 `vendor/` 中的文件是 `node_modules` 对应构建产物的原样拷贝，没有修改：
 
 | `vendor/` | 来源 |
 | --- | --- |
-| `pdfjs/pdf.mjs` | `node_modules/pdfjs-dist/build/pdf.mjs` |
-| `pdfjs/pdf.worker.mjs` | `node_modules/pdfjs-dist/build/pdf.worker.mjs` |
+| `pdfjs/pdf.mjs`、`pdf.worker.mjs` | `node_modules/pdfjs-dist/build/` |
 | `three/three.module.js` | `node_modules/three/build/three.module.js` |
 | `three/addons/controls/OrbitControls.js` | `node_modules/three/examples/jsm/controls/OrbitControls.js` |
+| `katex/` | `node_modules/katex/dist/katex.mjs`、`katex.min.css`、`fonts/` 与 LICENSE |
+| `mermaid/` | `node_modules/mermaid/dist/mermaid.esm.min.mjs`、`chunks/mermaid.esm.min/` 与 LICENSE，保留动态 import 所需 chunks，不复制未使用的 core／非压缩发行包 |
+| `dompurify/purify.es.mjs` | `node_modules/dompurify/dist/purify.es.mjs` 与 LICENSE |
+| `remixicon/` | `node_modules/remixicon/fonts/remixicon.css`、`remixicon.woff2` 与 `License`，仅复制界面实际使用的本地字体资源 |
 
-升级步骤：修改 `package.json` 版本并 `npm install` → 把上述文件重新复制到 `vendor/` → 运行完整回归。主进程直接从 `node_modules` 加载 `pdfjs-dist/legacy/build/pdf.mjs`，因此两处使用的 pdf.js 版本会随之保持一致。
+升级步骤：修改 `package.json` 版本并 `npm install` → 把对应发行文件重新复制到 `vendor/` → 运行完整回归。主进程直接从 `node_modules` 加载 `pdfjs-dist/legacy/build/pdf.mjs`，因此两处使用的 pdf.js 版本会随之保持一致。Mermaid 只从本地 ES Module 动态加载，禁止改成 CDN。
 
 ### 新增打包内容
 

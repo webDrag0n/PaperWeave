@@ -8,6 +8,7 @@ const { Store } = require('./store');
 const { createService } = require('./service');
 const { startAgentApi, writeConnectionInfo } = require('./agent-api');
 const { buildCitationIndex } = require('./citation-index');
+const { registerWindowControls } = require('./window-controls');
 
 // ES Module 需要通过标准 scheme 加载（file:// 下 module/CORS 受限）
 protocol.registerSchemesAsPrivileged([
@@ -115,6 +116,11 @@ async function startAgentInterface() {
 }
 
 function registerIpc() {
+  registerWindowControls(ipcMain, event => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    return window === mainWindow ? window : null;
+  });
+
   ipcMain.handle('lib:info', () => ({
     libraryDir: store.libraryDir,
     dataDir: store.rootDir,
@@ -328,6 +334,8 @@ function createWindow() {
     minHeight: 480,
     show: !HEADLESS,
     autoHideMenuBar: true,
+    frame: false,
+    icon: path.join(__dirname, '..', 'assets', 'PaperWeaveIcon.png'),
     title: 'PaperWeave',
     backgroundColor: '#16181d',
     webPreferences: {
@@ -338,6 +346,13 @@ function createWindow() {
       webSecurity: true,
     },
   });
+  const sendWindowState = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('window:state', { maximized: mainWindow.isMaximized(), frame: false });
+  };
+  mainWindow.on('maximize', sendWindowState);
+  mainWindow.on('unmaximize', sendWindowState);
+  mainWindow.on('restore', sendWindowState);
+  mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadURL('app://paperweave/renderer/index.html' + (SELFTEST ? '?selftest=1' : ''));
   if (SELFTEST) {
     mainWindow.webContents.on('console-message', (e, level, msg) => console.log('[renderer]', msg));
@@ -419,6 +434,7 @@ if (SELFTEST) {
       height: h,
       menuBarAutoHide: mainWindow.autoHideMenuBar,
       menuBarVisible: mainWindow.menuBarVisible,
+      frame: false,
     };
   });
   // 自测辅助：复制样例 PDF 并追加注释字节（内容 hash 不同但提取的 DOI 相同），用于导入冲突用例

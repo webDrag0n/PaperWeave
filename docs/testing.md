@@ -11,6 +11,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 | `npm run notest` | `note-store-test.js`、`note-core-test.js`、`note-web-test.js` | 否 | 旧笔记迁移、主笔记同步、多论文关联、删除恢复、修订冲突、内链补全、本地联想与网页存储 |
 | `npm run yeartest` | `pubyear-test.js` | 否 | arXiv 编号年份、出版标记、创建日期约束、存量修复、网页镜像一致性 |
 | `npm run graphtest` | `graph-layout-test.js` | 否 | 时间线年份布局、上下游谱系收集、多选节点间全部路径 |
+| `npm run windowtest` | `window-controls-test.js` | 否 | 新图标与旧资源移除、窗口控制状态、非当前窗口与已销毁窗口拒绝路径 |
 | `npm run downloadtest` | `adaptive-scheduler-test.js`、`download-service-test.js` | 否 | 调度器并发与退避、批量下载、去重、哈希竞态、自动建边、失败记录与重试信息 |
 | `npm run citationtest` | `citation-index-test.js`、`reference-extraction-test.js` | 否 | 引用索引、参考文献定位与切分、主进程与网页版实现的一致性 |
 | `npm run pdfexporttest` | `pdf-export-test.js` | 否 | 图像页面 PDF 写入、重新解析、页面尺寸与无效输入 |
@@ -60,7 +61,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 
 ### `selftest`
 
-`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、渲染 PDF 重新打开与像素检查、全局笔记补全／预览／关联／反链／冲突／恢复／页码回跳、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
+`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、渲染 PDF 重新打开与像素检查、全局笔记补全／Live Preview／关联／反链／冲突／恢复、宽度重绘期间页码跳转、页码与证据 ID 双向回跳、双栏调整、KaTeX 定位／Mermaid SVG 与节点文字／安全 HTML 及危险 CSS 拒绝、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
 
 需要了解的行为：
 

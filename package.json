@@ -1,6 +1,6 @@
 {
   "name": "paperweave",
-  "version": "1.8.2",
+  "version": "2.0.0",
   "description": "PaperWeave - lightweight cross-platform paper reader with 3D citation graph",
   "main": "main/main.js",
   "author": "PaperWeave",
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "node tools/dev-server.js",
-    "test": "npm run agentdoctest && npm run storetest && npm run notest && npm run yeartest && npm run graphtest && npm run downloadtest && npm run citationtest && npm run pdfexporttest && npm run exttest",
+    "test": "npm run agentdoctest && npm run storetest && npm run notest && npm run yeartest && npm run graphtest && npm run windowtest && npm run downloadtest && npm run citationtest && npm run pdfexporttest && npm run exttest",
     "test:e2e": "npm run apitest && npm run mcptest && npm run selftest",
     "agentdoctest": "node tools/agent-docs-test.js",
     "selftest": "node tools/selftest.js",
@@ -19,6 +19,7 @@
     "notest": "node tools/note-store-test.js && node tools/note-core-test.js && node tools/note-web-test.js",
     "yeartest": "node tools/pubyear-test.js",
     "graphtest": "node tools/graph-layout-test.js",
+    "windowtest": "node tools/window-controls-test.js",
     "downloadtest": "node tools/adaptive-scheduler-test.js && node tools/download-service-test.js",
     "pack": "node tools/build.js --dir",
     "dist": "node tools/build.js",
@@ -40,6 +41,7 @@
       "output": "release",
       "buildResources": "assets"
     },
+    "icon": "assets/PaperWeaveIcon.png",
     "files": [
       "main/**/*",
       "preload/**/*",
@@ -104,7 +106,11 @@
     }
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
+    "katex": "^0.19.1",
+    "mermaid": "^12.4.1",
     "pdfjs-dist": "^4.10.38",
+    "remixicon": "4.8.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

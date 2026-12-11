@@ -52,7 +52,7 @@ extension/
 ├── popup.html / .js     即时进度、论文库选择和论文保存面板
 ├── options.html / .js   高级连接设置（通常无需使用）
 ├── styles.css           与桌面端统一的深色学术风样式
-└── icons/               插件图标（由 assets/icon.png 生成）
+└── icons/               插件图标（由 assets/PaperWeaveIcon.png 生成）
 ```
 
 ## 常见问题

@@ -144,7 +144,7 @@ export class CitationPopup {
   async download(entry, button, card) {
     const original = button.textContent;
     button.disabled = true;
-    button.textContent = t('⏳ 下载中…');
+    button.textContent = t('下载中…');
     card.querySelector('.citation-error')?.remove();
     try {
       const paper = await this.onDownload(entry.external, button);

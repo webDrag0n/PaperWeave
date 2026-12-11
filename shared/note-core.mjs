@@ -1,4 +1,4 @@
-const LINK_RE = /\[\[([np]_[A-Za-z0-9_-]+)(?:#page=(\d+))?(?:\|([^\]\n]*))?\]\]/g;
+const LINK_RE = /\[\[([np]_[A-Za-z0-9_-]+)(?:#(?:page=(\d+)|ann=(a_[A-Za-z0-9_-]+)))?(?:\|([^\]\n]*))?\]\]/g;
 
 export function normalizeSearch(value) {
   return String(value ?? '').normalize('NFKC').toLocaleLowerCase().trim();
@@ -8,7 +8,7 @@ export function plainNoteText(value) {
   return String(value ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`\n]*`/g, ' ')
-    .replace(/\[\[([np]_[A-Za-z0-9_-]+)(?:#page=\d+)?(?:\|([^\]\n]*))?\]\]/g, (_, id, alias) => alias || id)
+    .replace(/\[\[([np]_[A-Za-z0-9_-]+)(?:#(?:page=\d+|ann=a_[A-Za-z0-9_-]+))?(?:\|([^\]\n]*))?\]\]/g, (_, id, alias) => alias || id)
     .replace(/\[([^\]]+)\]\((?:https?:[^)\s]+)\)/g, '$1')
     .replace(/[*_~>#-]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -61,8 +61,9 @@ export function extractInternalLinks(source) {
       out.push({
         id: match[1],
         kind: match[1].startsWith('n_') ? 'note' : 'paper',
-        alias: match[3] || '',
+        alias: match[4] || '',
         page: match[2] ? Number(match[2]) : null,
+        annotationId: match[1].startsWith('p_') ? match[3] || null : null,
       });
     }
   }
@@ -72,6 +73,13 @@ export function extractInternalLinks(source) {
 export function noteBacklinks(notes, targetId) {
   return (Array.isArray(notes) ? notes : [])
     .filter(note => note && !note.deletedAt && note.id !== targetId && extractInternalLinks(note.content).some(link => link.id === targetId))
+    .map(note => note.id);
+}
+
+export function annotationBacklinks(notes, paperId, annotationId) {
+  return (Array.isArray(notes) ? notes : [])
+    .filter(note => note && !note.deletedAt && extractInternalLinks(note.content)
+      .some(link => link.id === paperId && link.annotationId === annotationId))
     .map(note => note.id);
 }
 

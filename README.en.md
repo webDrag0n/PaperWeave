@@ -56,9 +56,12 @@ The app UI switches between Chinese and English (🔤 button in the top bar, pre
 ### 📄 Reading, annotation & notes
 
 - **Smooth reading**: lazy rendering for long documents, pointer-centered smooth zoom, fit-width, precise outline jumps and reading-position memory; collapsible side panel, eye-care, light / dark themes and a Chinese / English UI
+- **Custom desktop window**: a frameless title bar on Windows / macOS with draggable blank space plus minimize, maximize / restore and close controls, all styled to match the active app theme
 - **Highlights plus underlines**: five highlight colors keep their background while comments add a colored underline; overlapping underlines get separate lanes, and widely spaced leaders connect Markdown margin cards so same-color annotations remain distinguishable
 - **Markdown comments & sticky notes**: edit and preview comments in the margin and annotation list, place sticky notes anywhere, and keep auto-saved Markdown notes for each paper
-- **Global linked notes**: standalone notes link to multiple papers; `[[` note completion, `@` paper mentions, `/` formatting commands, split live preview, backlinks and explainable local suggestions; primary-note compatibility, revision conflicts, page-linked excerpts and restorable recently deleted notes
+- **Single-canvas research notes**: resize the paper/note split, edit Markdown only in the active line or block, and see rendered content on leave without edit/preview modes; LaTeX, Mermaid, tables, tasks, images and sanitized HTML components are supported
+- **Two-way evidence navigation**: highlight and quote selections into notes, then continue writing immediately or keep reading; notes retain source snapshots and stable annotation ids for precise jumps from either side
+- **Global linked notes**: standalone notes link to multiple papers; `[[` note completion, `@` paper mentions, `/` formatting commands, backlinks and explainable local suggestions; primary-note compatibility, revision conflicts, legacy page links and restorable recently deleted notes
 - **In-paper search**: search selected text with one click or press `Ctrl+F` to search the whole PDF and jump to matches
 - **Universal PDFs & restorable packages**: the share menu renders highlights, sticky notes and comments into a right-hand extension in a single standard PDF, or exports a `.pwpackage` with the original PDF, metadata and annotations for ID-based restoration and merging
 - **Citation hover cards**: hover a `[1]` or author–year citation to inspect it; open papers already in the library or download missing ones
@@ -123,15 +126,15 @@ Pre-built packages are published on [GitHub Releases](https://github.com/webDrag
 
 1. Download and run the installer or the portable build
 2. Drag PDFs into the window, or click "📥 Import" and paste an arXiv link
-3. Open a paper to read; click "🌐" to enter the citation graph
+3. Open a paper to read; click the graph button in the left rail to enter the citation graph
 
 ### From source
 
-Requires Node.js 18 or later.
+Requires Node.js 22.12 or later (24.x recommended).
 
 ```bash
 git clone https://github.com/webDrag0n/PaperWeave.git && cd PaperWeave
-npm install          # Electron, pdf.js, three.js
+npm install          # Electron plus locally bundled reading/note dependencies
 npm start            # Desktop app (Electron)
 npm run dev          # Browser preview at http://localhost:7100/ (sample data auto-loaded)
 ```
@@ -262,7 +265,7 @@ On macOS run `./tools/build-mac.sh` (or `npm run dist:mac`); on Linux run `npm r
 
 ## 🛠 Development
 
-The frontend is plain ES modules with no build step, the main process is CommonJS, and the only runtime dependencies are pdf.js and three.js.
+The frontend is plain ES modules with no build step and the main process is CommonJS. pdf.js, three.js, KaTeX, Mermaid and DOMPurify all load from local `vendor/` files rather than a CDN.
 
 ```bash
 npm start            # Desktop app

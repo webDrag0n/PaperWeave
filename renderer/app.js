@@ -5,13 +5,16 @@ import { CitationPopup } from './citation-popup.js';
 import { GraphView, graphThemePalette } from './graph.js';
 import { computeSimEdges, topSimilar, aggregateExternal } from './similarity.js';
 import { collectLineageIds } from './graph-layout.js';
-import { renderMarkdown, inlineMd } from './markdown.js';
+import { renderMarkdown, inlineMd, hydrateMarkdown } from './markdown.js';
 import { renderAnnotatedPdf } from './pdf-export.js';
 import { t, tf, applyI18n, getLang, setLangStorage } from './i18n.js';
 import { NotesWorkspace } from './notes.js';
+import { icon } from './icons.js';
+import { confirmDialog } from './confirm.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
+document.body.classList.add(isWeb ? 'web-preview' : 'desktop');
 
 function loadGraphFilters() {
   try {
@@ -55,6 +58,7 @@ const notesWorkspace = new NotesWorkspace({
   t, tf, toast,
   draftScope: isWeb ? 'web' : 'desktop',
   getLibraries: () => state.libraries,
+  getAnnotations: () => state.annots,
   onShowNotes: () => { showView('notes'); },
   onShowReaderNotes: () => switchTab('notes'),
   onOpenPaper: (id, options) => openReader(id, { ...options, from: 'notes' }),
@@ -74,6 +78,10 @@ function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function renderBackButton(button, labelKey) {
+  button.innerHTML = icon('arrow-left-line') + `<span>${t(labelKey)}</span>`;
+}
+
 async function refreshData() {
   const global = state.libraryScope === 'all';
   const [papers, links] = await Promise.all([
@@ -87,10 +95,22 @@ async function refreshData() {
 
 /* ---------------- 论文库面板（左侧，可展开缩回） ---------------- */
 let libDragId = null;
-let libEditingId = null;
 
 const DEFAULT_LIB_ICON = '📚';
+const LIB_ICON_NAMES = {
+  '📚': 'book-open-line', '📖': 'book-read-line', '🧠': 'brain-line', '🤖': 'robot-2-line', '🦾': 'robot-line',
+  '💻': 'computer-line', '🔬': 'microscope-line', '🧪': 'test-tube-line', '🧬': 'dna-line', '💊': 'capsule-line',
+  '🩺': 'stethoscope-line', '🔭': 'search-eye-line', '⚛️': 'atom-line', '🧮': 'calculator-line', '📊': 'bar-chart-2-line',
+  '📈': 'line-chart-line', '🌍': 'earth-line', '🌱': 'seedling-line', '🚀': 'rocket-2-line', '🛰️': 'space-ship-line',
+  '📡': 'radar-line', '🔋': 'battery-charge-line', '⚙️': 'settings-3-line', '🧩': 'puzzle-line', '💡': 'lightbulb-line',
+  '🎓': 'graduation-cap-line', '📝': 'sticky-note-line', '🗂️': 'archive-stack-line', '⭐': 'star-fill', '🔥': 'fire-line',
+  '❤️': 'heart-line', '🎯': 'target-line', '🏆': 'trophy-line', '🗺️': 'map-2-line', '🎨': 'palette-line',
+  '🎵': 'music-2-line', '💰': 'money-cny-circle-line', '⚖️': 'scales-2-line', '🏛️': 'bank-line', '🧘': 'heart-pulse-line',
+  '🍀': 'plant-line', '🐋': 'water-flash-line', '🕸️': 'mind-map', '🌀': 'loader-3-line', '☁️': 'cloud-line',
+  '🌊': 'water-flash-line', '⛰️': 'landscape-line', '🧱': 'layout-grid-line', '🗃': 'archive-stack-line',
+};
 const libIcon = (l) => (l && l.icon) || DEFAULT_LIB_ICON;
+const libIconHtml = l => icon(LIB_ICON_NAMES[libIcon(l)] || LIB_ICON_NAMES[DEFAULT_LIB_ICON]);
 
 function currentLibrary() {
   return state.libraries.find(l => l.id === state.currentLibraryId) || state.libraries[0] || null;
@@ -127,7 +147,7 @@ function renderLibCards() {
   const sep = document.createElement('div');
   // 星标区与普通区之间的细线分隔
   sep.className = 'lib-sep' + (pinnedLibs.length ? ' show' : '');
-  sep.innerHTML = '<span class="lib-sep-star">★</span>';
+  sep.innerHTML = `<span class="lib-sep-star">${icon('star-fill')}</span>`;
   const normalGroup = document.createElement('div');
   normalGroup.className = 'lib-group';
   normalGroup.dataset.group = 'normal';
@@ -169,53 +189,14 @@ function buildLibCard(l) {
   card.className = 'lib-card' + (state.libraryScope === 'current' && l.id === state.currentLibraryId ? ' current' : '');
   card.draggable = true;
   card.dataset.id = l.id;
-  if (libEditingId === l.id) {
-    // 编辑态：名称 + 简介内联编辑
-    card.innerHTML = `
-      <div class="lc-edit">
-        <input class="lc-name-input" type="text" value="${esc(l.name)}" maxlength="60">
-        <textarea class="lc-desc-input" rows="2" placeholder="${t('简介（可选）：这个库收录什么主题的论文？')}">${esc(l.desc || '')}</textarea>
-      </div>`;
-    const nameInput = card.querySelector('.lc-name-input');
-    const descInput = card.querySelector('.lc-desc-input');
-    const save = async () => {
-      const name = nameInput.value.trim();
-      await bridge.updateLibrary(l.id, { name: name || l.name, desc: descInput.value.trim() });
-      libEditingId = null;
-      await loadLibraries();
-      toast(t('已保存'));
-    };
-    nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { libEditingId = null; renderLibCards(); } });
-    descInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === 'Escape') { libEditingId = null; renderLibCards(); } });
-    nameInput.addEventListener('blur', save);
-    descInput.addEventListener('blur', save);
-    card.draggable = false;
-    setTimeout(() => nameInput.focus(), 30);
-    return card;
-  }
   card.innerHTML = `
-    <div class="lc-actions">
-      <button class="lc-pin ${l.pinned ? 'on' : ''}" title="${t('星标置顶')}">★</button>
-      <button class="lc-edit" title="${t('编辑名称与简介')}">✎</button>
-      ${state.libraries.length > 1 ? `<button class="lc-del" title="${t('删除论文库')}">✕</button>` : ''}
-    </div>
-    <div class="lc-head"><span class="lc-icon">${esc(libIcon(l))}</span><span class="lc-name">${esc(l.name)}</span></div>
+    <div class="lc-head"><span class="lc-icon">${libIconHtml(l)}</span><span class="lc-name">${esc(l.name)}</span></div>
     <div class="lc-desc">${esc(l.desc || '')}</div>
-    <div class="lc-foot">${tf('{n} 篇', { n: l.paperCount })} · ${tf('{n} 条关联', { n: l.linkCount })}</div>`;
+    <div class="lc-foot"><span>${tf('{n} 篇', { n: l.paperCount })} · ${tf('{n} 条关联', { n: l.linkCount })}</span><button class="lc-pin ${l.pinned ? 'on' : ''}" title="${t('星标置顶')}" aria-label="${t('星标置顶')}">${icon(l.pinned ? 'star-fill' : 'star-line')}</button></div>`;
   card.querySelector('.lc-pin').addEventListener('click', async (e) => {
     e.stopPropagation();
     await bridge.updateLibrary(l.id, { pinned: !l.pinned });
     await loadLibraries();
-  });
-  card.querySelector('.lc-edit').addEventListener('click', (e) => {
-    e.stopPropagation();
-    libEditingId = l.id;
-    renderLibCards();
-  });
-  const del = card.querySelector('.lc-del');
-  if (del) del.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openLibDeleteModal(l);
   });
   // 点击切换
   card.addEventListener('click', async () => {
@@ -256,7 +237,7 @@ function buildLibCard(l) {
   return card;
 }
 
-// 折叠态 emoji 栏：所有库的标志图标，点击直接跳转
+// 折叠态图标栏：所有库的标志图标，点击直接跳转
 function renderLibRail() {
   const rail = $('#libRailIcons');
   if (!rail) return;
@@ -264,8 +245,9 @@ function renderLibRail() {
   for (const l of sortedLibraries()) {
     const b = document.createElement('button');
     b.className = 'rail-lib' + (state.libraryScope === 'current' && l.id === state.currentLibraryId ? ' current' : '');
-    b.textContent = libIcon(l);
-    b.title = l.name + (l.pinned ? ' ★' : '');
+    b.innerHTML = libIconHtml(l);
+    b.title = l.name;
+    b.setAttribute('aria-label', b.title);
     b.addEventListener('click', async () => {
       if (state.libraryScope === 'current' && l.id === state.currentLibraryId) return;
       state.libraryScope = 'current';
@@ -290,7 +272,7 @@ function renderLibraryBanner() {
   banner.classList.remove('hidden');
   const global = state.libraryScope === 'all';
   banner.classList.toggle('global', global);
-  $('#libBannerIcon').textContent = global ? '🗃' : libIcon(lib);
+  $('#libBannerIcon').innerHTML = global ? icon('archive-stack-line') : libIconHtml(lib);
   nameEl.textContent = global ? t('全部已下载') : lib.name;
   descEl.textContent = global ? t('跨所有论文库汇总，包含尚未加入任何论文库的已下载论文。') : (lib.desc || t('点击添加简介…'));
   descEl.classList.toggle('empty', !global && !lib.desc);
@@ -298,7 +280,7 @@ function renderLibraryBanner() {
   star.classList.toggle('hidden', global);
   $('#libBannerDelete').classList.toggle('hidden', global || state.libraries.length <= 1);
   if (global) return;
-  star.textContent = lib.pinned ? '★' : '☆';
+  star.innerHTML = icon(lib.pinned ? 'star-fill' : 'star-line');
   star.classList.toggle('on', !!lib.pinned);
 }
 
@@ -336,18 +318,20 @@ function startBannerEdit(kind) {
   });
 }
 
-/* ---------------- 标志 emoji 选择弹层 ---------------- */
-const LIB_EMOJIS = ['📚', '📖', '🧠', '🤖', '🦾', '💻', '🔬', '🧪', '🧬', '💊', '🩺', '🔭', '⚛️', '🧮', '📊', '📈', '🌍', '🌱', '🚀', '🛰️', '📡', '🔋', '⚙️', '🧩', '💡', '🎓', '📝', '🗂️', '⭐', '🔥', '❤️', '🎯', '🏆', '🗺️', '🎨', '🎵', '💰', '⚖️', '🏛️', '🧘', '🍀', '🐋', '🕸️', '🌀', '☁️', '🌊', '⛰️', '🧱'];
+/* ---------------- 论文库 Remix Icon 选择弹层 ---------------- */
+const LIB_ICONS = ['📚', '📖', '🧠', '🤖', '🦾', '💻', '🔬', '🧪', '🧬', '💊', '🩺', '🔭', '⚛️', '🧮', '📊', '📈', '🌍', '🌱', '🚀', '🛰️', '📡', '🔋', '⚙️', '🧩', '💡', '🎓', '📝', '🗂️', '⭐', '🔥', '❤️', '🎯', '🏆', '🗺️', '🎨', '🎵', '💰', '⚖️', '🏛️', '🧘', '🍀', '🐋', '🕸️', '🌀', '☁️', '🌊', '⛰️', '🧱'];
 
 function openEmojiPicker() {
   const lib = currentLibrary();
   if (!lib || state.libraryScope === 'all') return;
   const picker = $('#emojiPicker');
   picker.innerHTML = '';
-  for (const em of LIB_EMOJIS) {
+  for (const em of LIB_ICONS) {
     const b = document.createElement('button');
     b.className = 'ep-item' + (lib.icon === em ? ' on' : '');
-    b.textContent = em;
+    b.dataset.icon = em;
+    b.innerHTML = icon(LIB_ICON_NAMES[em] || LIB_ICON_NAMES[DEFAULT_LIB_ICON]);
+    b.setAttribute('aria-label', em);
     b.addEventListener('click', async () => {
       closeEmojiPicker();
       await bridge.updateLibrary(lib.id, { icon: em });
@@ -384,21 +368,23 @@ async function showAllPapers() {
   await reloadLibraryView();
 }
 
-// 新建论文库弹窗：选中的标志 emoji（空 = 默认 📚）
+// 新建论文库弹窗：选中的标志（空 = 默认图书图标）
 let libModalIcon = '';
 
-function renderLibModalEmojis() {
+function renderLibModalIcons() {
   const row = $('#libEmojiRow');
   if (!row) return;
   row.innerHTML = '';
-  for (const em of LIB_EMOJIS) {
+  for (const em of LIB_ICONS) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'ep-item' + (libModalIcon === em ? ' on' : '');
-    b.textContent = em;
+    b.dataset.icon = em;
+    b.innerHTML = icon(LIB_ICON_NAMES[em] || LIB_ICON_NAMES[DEFAULT_LIB_ICON]);
+    b.setAttribute('aria-label', em);
     b.addEventListener('click', () => {
       libModalIcon = libModalIcon === em ? '' : em; // 再点一次取消选择
-      renderLibModalEmojis();
+      renderLibModalIcons();
     });
     row.appendChild(b);
   }
@@ -409,7 +395,7 @@ function openLibModal() {
   $('#libNameInput').value = '';
   $('#libDescInput').value = '';
   libModalIcon = '';
-  renderLibModalEmojis();
+  renderLibModalIcons();
   setTimeout(() => $('#libNameInput').focus(), 50);
 }
 
@@ -481,8 +467,10 @@ function applyTheme(themeName) {
   localStorage.setItem('pg-theme', themeName);
   const btn = $('#btnTheme');
   if (btn) {
-    btn.textContent = themeName === 'light' ? '🌙' : '☀️';
+    const targetTheme = themeName === 'light' ? '深色' : '浅色';
+    btn.innerHTML = icon(themeName === 'light' ? 'moon-line' : 'sun-line') + `<span>${t(targetTheme)}</span>`;
     btn.title = themeName === 'light' ? t('切换到深色主题') : t('切换到浅色主题');
+    btn.setAttribute('aria-label', btn.title);
   }
   // 主题联动 3D 图谱配色
   if (graph) graph.setTheme(themeName);
@@ -493,25 +481,34 @@ function applyTheme(themeName) {
 }
 applyTheme(localStorage.getItem('pg-theme') || 'dark');
 
+function syncWindowControls(windowState) {
+  if (!windowState) return;
+  const button = $('#btnWindowMaximize');
+  button.innerHTML = icon(windowState.maximized ? 'checkbox-multiple-blank-line' : 'checkbox-blank-line');
+  button.title = t(windowState.maximized ? '还原' : '最大化');
+  button.setAttribute('aria-label', button.title);
+}
+
 /* ---- 界面语言（中 / EN） ---- */
 function applyLanguage(lang) {
   setLangStorage(lang);
   applyI18n();
   const lb = $('#btnLang');
-  // 语言按钮用 🔤，地球 🌐 留给 3D 关系图入口，二者不再撞图标
-  if (lb) lb.textContent = lang === 'en' ? '🔤 中' : '🔤 EN';
+  if (lb) lb.textContent = lang === 'en' ? '中' : 'EN';
   applyTheme(localStorage.getItem('pg-theme') || 'dark'); // 刷新主题按钮 title
+  if (!isWeb) bridge.windowState().then(syncWindowControls).catch(() => {});
   // 重绘动态区域
   renderLibrary();
   renderLibCards();
   if (notesWorkspace.ready) notesWorkspace.renderAll();
   if (state.view === 'reader' && state.readerPaperId) {
+    renderBackButton($('#btnBackLib'), state.readerReturn?.view === 'notes' ? '返回笔记' : '论文库');
     renderRefLists();
     renderAnnotList();
     renderOutline();
   }
   if (state.view === 'graph' && state.graphSelectedId) showGraphSide(state.graphSelectedId, graph ? graph.selectedIds : []);
-  if (state.view === 'graph') $('#btnGraphBack').textContent = state.graphFrom === 'reader' ? t('← 继续阅读') : t('← 返回论文库');
+  if (state.view === 'graph') renderBackButton($('#btnGraphBack'), state.graphFrom === 'reader' ? '继续阅读' : '返回论文库');
 }
 
 function refsOf(id) { return state.links.filter(l => l.from === id).map(l => ({ link: l, paper: paperById(l.to) })).filter(x => x.paper); }
@@ -595,7 +592,7 @@ function showView(name) {
   if (name === 'notes') notesWorkspace.show().catch(error => toast(error.message, true));
   if (name === 'reader' && state.readerPaperId) refsProgressUI.restore(state.readerPaperId);
   if (name === 'graph') {
-    $('#btnGraphBack').textContent = state.graphFrom === 'reader' ? '← 继续阅读' : '← 返回论文库';
+    renderBackButton($('#btnGraphBack'), state.graphFrom === 'reader' ? '继续阅读' : '返回论文库');
     $('#graphMinRating').value = state.graphFilters.rating;
     syncGraphModeButtons();
     ensureGraph();
@@ -691,7 +688,7 @@ function ratingOf(p) { return typeof p.rating === 'number' ? p.rating : 1; }
 function starWidgetHtml(p) {
   const r = ratingOf(p);
   let html = `<span class="stars" title="${t('重要性评星（点击设置，再点一次当前星级取消）')}">`;
-  for (let i = 1; i <= 5; i++) html += `<button class="star ${i <= r ? 'on' : ''}" data-star="${i}">★</button>`;
+  for (let i = 1; i <= 5; i++) html += `<button class="star ${i <= r ? 'on' : ''}" data-star="${i}" aria-label="${i} 星">${icon(i <= r ? 'star-fill' : 'star-line')}</button>`;
   return html + '</span>';
 }
 
@@ -718,7 +715,7 @@ function buildCard(p) {
   card.dataset.paperId = p.id;
   card.innerHTML = `
     ${state.bulkMode ? `<input type="checkbox" class="bulk-check" ${selected ? 'checked' : ''} title="${t('选择')}">` : ''}
-    <button class="fav-btn ${p.favorite ? 'on' : ''}" title="${t('收藏')}">${p.favorite ? '★' : '☆'}</button>
+    <button class="fav-btn ${p.favorite ? 'on' : ''}" title="${t('收藏')}" aria-label="${t('收藏')}">${icon(p.favorite ? 'star-fill' : 'star-line')}</button>
     <h3>${inlineMd(p.title)}</h3>
     <div class="authors">${esc((p.authors || []).join(', ') || t('未知作者'))}</div>
     <div class="meta-row">
@@ -727,22 +724,20 @@ function buildCard(p) {
       ${p.doi ? `<span class="chip doi">${esc(p.doi)}</span>` : ''}
       ${(p.tags || []).map(tag => `<span class="chip">#${esc(tag)}</span>`).join('')}
     </div>
-    ${state.libraryScope === 'all' ? `<div class="meta-row card-membership">${membership.length ? membership.map(name => `<span class="chip">📚 ${esc(name)}</span>`).join('') : `<span class="chip">${t('未加入论文库')}</span>`}</div>` : ''}
+    ${state.libraryScope === 'all' ? `<div class="meta-row card-membership">${membership.length ? membership.map(name => `<span class="chip">${icon('book-open-line')} ${esc(name)}</span>`).join('') : `<span class="chip">${t('未加入论文库')}</span>`}</div>` : ''}
     <div class="card-sub">
       ${starWidgetHtml(p)}
       <span class="stats">
-        <span>📄 <b>${p.pageCount || '?'}</b> ${t('页')}</span>
-        <span>📤 <b>${refs.length}</b></span>
-        <span>📥 <b>${cites.length}</b></span>
-        <span>🖍 <b>${(p._annCount || 0)}</b></span>
+        <span>${icon('file-text-line')} <b>${p.pageCount || '?'}</b> ${t('页')}</span>
+        <span>${icon('upload-2-line')} <b>${refs.length}</b></span>
+        <span>${icon('download-2-line')} <b>${cites.length}</b></span>
+        <span>${icon('mark-pen-line')} <b>${(p._annCount || 0)}</b></span>
       </span>
     </div>
     <div class="card-actions">
-      <button class="btn btn-primary" data-act="open">${t('📖 阅读')}</button>
-      <button class="btn" data-act="graph">${t('🌐 关系')}</button>
-      <button class="btn" data-act="fetch" title="${t('抓取引用/被引（含未入库条目）')}">${t('🔄 引用')}</button>
-      <button class="btn" data-act="match" title="${t('解析参考文献并匹配库内论文')}">🧩</button>
-      <button class="btn btn-danger" data-act="del" title="${t('从论文库删除（含 PDF、批注、引用关联）')}">🗑</button>
+      <button class="btn" data-act="graph">${t('关系')}</button>
+      <button class="btn" data-act="match" title="${t('解析参考文献并匹配库内论文')}">${t('匹配')}</button>
+      <button class="btn btn-danger" data-act="del" title="${t('从论文库删除（含 PDF、批注、引用关联）')}">${t('删除')}</button>
     </div>`;
   card.addEventListener('click', (e) => {
     // 评星
@@ -764,9 +759,7 @@ function buildCard(p) {
       return;
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'open') openReader(p.id);
-    else if (act === 'graph') openGraph('library', p.id);
-    else if (act === 'fetch') fetchRefsFor(p.id);
+    if (act === 'graph') openGraph('library', p.id);
     else if (act === 'match') autoMatchFor(p.id);
     else if (act === 'del') {
       (async () => {
@@ -1061,23 +1054,23 @@ function openDiscoverModal() {
         <div class="r-sub">${esc((e.authors || []).slice(0, 3).join(', '))}${e.year ? ' · ' + esc(e.year) : ''}${e.venue ? ' · ' + esc(e.venue) : ''}${e.citeCount ? (getLang() === 'en' ? ' · cited ' + e.citeCount : ' · 被引 ' + e.citeCount) : ''}</div>
         <div class="disc-row">
           <span class="disc-cnt">${tf(badgeTpl, { n: rec.count })}</span>
-          <button class="btn small ext-dl">${t('⏬ 下载入库')}</button>
+          <button class="btn small ext-dl">${t('下载入库')}</button>
         </div>`;
       const btn = item.querySelector('.ext-dl');
       btn.addEventListener('click', async (ev) => {
         ev.stopPropagation();
         btn.disabled = true;
-        btn.textContent = t('⏳ 下载中…');
+        btn.textContent = t('下载中…');
         // 以其中一篇库内论文为宿主下载，入库后其余论文的引用面板可一键补建关联
         const src = rec.srcs[0];
         const r = await bridge.downloadRef(src.pid, src.key || rec.key);
         if (r && r.ok) {
-          btn.textContent = t('✓ 已入库');
+          btn.textContent = t('已入库');
           btn.classList.add('inlib');
           await refreshData();
         } else {
           btn.disabled = false;
-          btn.textContent = t('⏬ 下载入库');
+          btn.textContent = t('下载入库');
           toast((r && r.error) || t('下载失败'), true, 4500);
         }
       });
@@ -1091,7 +1084,12 @@ function openDiscoverModal() {
 function renderImportQueue() {
   const prog = $('#urlProgress');
   prog.classList.toggle('hidden', pendingImportFiles.length === 0);
-  prog.innerHTML = pendingImportFiles.map(f => `<div>📄 ${esc(f.name)}（${t('待导入')}）</div>`).join('');
+  prog.innerHTML = pendingImportFiles.map(f => `<div>${icon('file-pdf-2-line')} ${esc(f.name)}（${t('待导入')}）</div>`).join('');
+}
+
+function setImportStatus(row, status, text) {
+  const names = { error: 'close-circle-line', success: 'checkbox-circle-line', question: 'question-line', reuse: 'loop-left-line', pending: 'loader-4-line' };
+  row.innerHTML = `${icon(names[status] || names.pending)}<span>${esc(text)}</span>`;
 }
 
 function handleImportProgress(p) {
@@ -1109,8 +1107,8 @@ function handleImportProgress(p) {
   for (const row of rows) {
     if (p.status === 'error') row.className = 'err';
     else if (p.status === 'success') row.className = 'ok';
-    const icon = p.status === 'error' ? '✗' : p.status === 'success' ? '✓' : '⏳';
-    row.textContent = `${icon} ${p.currentItem} — ${p.note || ''}`;
+    const status = p.status === 'error' ? 'error' : p.status === 'success' ? 'success' : 'pending';
+    setImportStatus(row, status, `${p.currentItem} — ${p.note || ''}`);
   }
 }
 
@@ -1126,7 +1124,7 @@ async function runImport() {
   // 1) 文件
   if (files.length) {
     const line = document.createElement('div');
-    line.textContent = tf('⏳ 正在导入 {n} 个文件…', { n: files.length });
+    line.textContent = tf('正在导入 {n} 个文件…', { n: files.length });
     prog.appendChild(line);
     let r;
     if (isWeb) {
@@ -1137,7 +1135,7 @@ async function runImport() {
     }
     results.push(...(r.results || []));
     line.className = 'ok';
-    line.textContent = tf('✓ 文件导入完成（{n} 个）', { n: files.length });
+    setImportStatus(line, 'success', tf('文件导入完成（{n} 个）', { n: files.length }));
     pendingImportFiles = [];
   }
   // 2) 链接：一次提交整批，主进程／浏览器调度器自适应并行。
@@ -1151,7 +1149,7 @@ async function runImport() {
     for (const u of urls) {
       const row = document.createElement('div');
       row.dataset.importUrl = u;
-      row.textContent = '⏳ ' + u;
+      setImportStatus(row, 'pending', u);
       prog.appendChild(row);
       rows.set(u, row);
     }
@@ -1161,15 +1159,15 @@ async function runImport() {
       const u = urls[i];
       const row = rows.get(u);
       if (r.ok === false || r.error) {
-        if (row) { row.className = 'err'; row.textContent = '✗ ' + u + ' — ' + (r.error || '失败'); }
+        if (row) { row.className = 'err'; setImportStatus(row, 'error', u + ' — ' + (r.error || '失败')); }
         results.push({ error: r.error || '失败' });
       } else if (r.conflict) {
-        if (row) row.textContent = '❓ ' + u;
+        if (row) setImportStatus(row, 'question', u);
         results.push({ conflict: r.conflict });
       } else {
         if (row) {
           row.className = 'ok';
-          row.textContent = (r.duplicate ? '↺ 已存在：' : r.reused ? '↺ 复用已有：' : '✓ ') + (r.paper ? r.paper.title : u);
+          setImportStatus(row, r.duplicate || r.reused ? 'reuse' : 'success', (r.duplicate ? t('已存在：') : r.reused ? t('复用已有：') : '') + (r.paper ? r.paper.title : u));
         }
         results.push(r);
       }
@@ -1186,12 +1184,26 @@ async function openReader(paperId, options = {}) {
   if (!paper) { toast(t('论文不存在'), true); return; }
   if (citationPopup) citationPopup.hide();
   $('#highlightMenu').classList.add('hidden');
+  $('#readerView').classList.remove('note-focus');
+  $('#readerNoteFocus').textContent = t('笔记专注');
   state.readerPaperId = paperId;
   state.readerReturn = options.from === 'notes' ? { view: 'notes', noteId: options.noteId || null } : { view: 'library' };
   showView('reader');
-  $('#btnBackLib').textContent = options.from === 'notes' ? t('← 返回笔记') : t('← 论文库');
+  renderBackButton($('#btnBackLib'), options.from === 'notes' ? '返回笔记' : '论文库');
   $('#readerTitle').innerHTML = inlineMd(paper.title);
   $('#readerTitle').title = paper.title;
+
+  if (viewer && viewer.doc && viewer.paperId === paperId) {
+    state.annots = viewer.annotations;
+    await notesWorkspace.enterReader(paperId, options.noteId);
+    switchTab('notes', true);
+    if (options.annotationId) {
+      const annotation = viewer.annotations.find(item => item.id === options.annotationId);
+      if (annotation) await viewer.scrollToAnnotation(annotation);
+      else toast(t('原始高亮已删除，摘录仍保留在笔记中'), true);
+    } else if (Number(options.page) > 0) await viewer.jumpToPage(Number(options.page), 'auto');
+    return;
+  }
 
   const bytes = await bridge.readPaperBytes(paperId);
   if (!bytes) { toast(t('找不到 PDF 文件'), true); showView('library'); return; }
@@ -1223,7 +1235,7 @@ async function openReader(paperId, options = {}) {
         await bridge.saveAnnotations(state.readerPaperId, anns);
         renderAnnotList();
       },
-      onAnnotClick: (a, ev) => openHighlightMenu(a, ev),
+      onAnnotClick: (a, ev) => handleAnnotationClick(a, ev),
       onStickyPlaced: () => $('#btnStickyMode').classList.remove('on'),
       onCitationHover: (entries, point) => citationPopup.scheduleShow(entries, point),
       onCitationLeave: () => citationPopup.scheduleHide(),
@@ -1247,7 +1259,7 @@ async function openReader(paperId, options = {}) {
   updateZoomLabel();
   fillMetaForm(paper);
   renderAnnotList();
-  await notesWorkspace.enterReader(paperId);
+  await notesWorkspace.enterReader(paperId, options.noteId);
   renderRefLists();
   renderOutline();
   renderUnresolvedRefs(null);
@@ -1256,23 +1268,36 @@ async function openReader(paperId, options = {}) {
   const eye = localStorage.getItem('pg-eye-care') === '1';
   $('#readerView').classList.toggle('eye-care', eye);
   $('#btnEyeCare').classList.toggle('on', eye);
-  // 面板收起偏好
+  applyPanelWidth(Number(localStorage.getItem('pg-reader-panel-width')) || 420);
   applyPanelCollapsed(localStorage.getItem('pg-panel-collapsed') === '1', true);
-  switchTab('info', true);
-  // 笔记页码链接优先，其次恢复上次阅读位置
-  const targetPage = Number(options.page) || null;
-  if (targetPage && targetPage > 0 && targetPage <= viewer.doc.numPages) {
-    await viewer.jumpToPage(targetPage, 'auto');
-  } else if (paper.lastPage && paper.lastPage > 1 && paper.lastPage <= viewer.doc.numPages) {
-    await viewer.jumpToPage(paper.lastPage, 'auto');
-    toast(tf('已恢复到上次阅读位置（第 {n} 页）', { n: paper.lastPage }), false, 1800);
+  switchTab('notes', true);
+  if (options.annotationId) {
+    const annotation = viewer.annotations.find(item => item.id === options.annotationId);
+    if (annotation) await viewer.scrollToAnnotation(annotation);
+    else toast(t('原始高亮已删除，摘录仍保留在笔记中'), true);
+  } else {
+    const targetPage = Number(options.page) || null;
+    if (targetPage && targetPage > 0 && targetPage <= viewer.doc.numPages) {
+      await viewer.jumpToPage(targetPage, 'auto');
+    } else if (paper.lastPage && paper.lastPage > 1 && paper.lastPage <= viewer.doc.numPages) {
+      await viewer.jumpToPage(paper.lastPage, 'auto');
+      toast(tf('已恢复到上次阅读位置（第 {n} 页）', { n: paper.lastPage }), false, 1800);
+    }
   }
 }
 
 /* ---- 右侧面板收起 ---- */
+function applyPanelWidth(width, persist = false) {
+  const bodyWidth = $('#readerBody').clientWidth || window.innerWidth;
+  const value = Math.round(Math.max(280, Math.min(Number(width) || 420, Math.max(280, bodyWidth - 280))));
+  $('#readerPanel').style.flexBasis = value + 'px';
+  if (persist) localStorage.setItem('pg-reader-panel-width', String(value));
+}
+
 function applyPanelCollapsed(collapsed, silent) {
   $('#readerPanel').classList.toggle('collapsed', collapsed);
-  $('#btnTogglePanel').textContent = collapsed ? '⇤' : '⇥';
+  $('#btnTogglePanel').innerHTML = icon(collapsed ? 'sidebar-unfold-line' : 'sidebar-fold-line');
+  $('#btnTogglePanel').setAttribute('aria-label', collapsed ? t('展开右侧面板') : t('收起右侧面板'));
   $('#btnTogglePanel').title = collapsed ? t('展开右侧面板') : t('收起右侧面板');
   $('#btnTogglePanel').setAttribute('aria-expanded', String(!collapsed));
   localStorage.setItem('pg-panel-collapsed', collapsed ? '1' : '0');
@@ -1410,7 +1435,12 @@ async function removePaperForScope(id) {
 
 async function deletePaper(p) {
   if (!p) return false;
-  if (!confirm(tf('确定删除《{t}》吗？\n（PDF、批注和引用关联会删除；独立共享笔记仅解除关联，孤立主笔记移入最近删除）', { t: p.title }))) return false;
+  const confirmed = await confirmDialog({
+    title: t('删除论文'),
+    message: tf('确定删除《{t}》吗？\n（PDF、批注和引用关联会删除；独立共享笔记仅解除关联，孤立主笔记移入最近删除）', { t: p.title }),
+    confirmText: t('删除'),
+  });
+  if (!confirmed) return false;
   await removePaperForScope(p.id);
   return true;
 }
@@ -1454,7 +1484,12 @@ function updateBulkBar() {
 async function deleteBulkSelected() {
   const ids = [...state.bulkSelected];
   if (!ids.length) { toast(t('请先勾选要删除的论文'), true); return; }
-  if (!confirm(tf('确定删除选中的 {n} 篇论文吗？\n（PDF 文件、批注、笔记和引用关联都会删除，且不可恢复）', { n: ids.length }))) return;
+  const confirmed = await confirmDialog({
+    title: t('删除所选论文'),
+    message: tf('确定删除选中的 {n} 篇论文吗？\n（PDF 文件、批注、笔记和引用关联都会删除，且不可恢复）', { n: ids.length }),
+    confirmText: t('删除所选'),
+  });
+  if (!confirmed) return;
   let ok = 0;
   for (const id of ids) {
     try { if (await removePaperForScope(id)) ok++; } catch (e) { console.warn('删除失败', id, e); }
@@ -1468,6 +1503,15 @@ async function deleteBulkSelected() {
 }
 
 /* ---- 批注面板 ---- */
+async function handleAnnotationClick(annotation, ev) {
+  if (ev.type !== 'contextmenu' && notesWorkspace.hasAnnotationReference(state.readerPaperId, annotation.id)) {
+    try {
+      if (await notesWorkspace.revealAnnotation(state.readerPaperId, annotation.id)) return;
+    } catch (error) { console.warn(error); }
+  }
+  openHighlightMenu(annotation, ev);
+}
+
 function openHighlightMenu(annotation, ev) {
   const menu = $('#highlightMenu');
   menu.dataset.annotationId = annotation.id;
@@ -1482,7 +1526,7 @@ function renderAnnotList() {
   $('#annotCount').textContent = anns.length;
   list.innerHTML = '';
   if (!anns.length) {
-    list.innerHTML = `<div class="ref-empty">${t('还没有批注。选中正文文字即可高亮；点工具栏「📌 便利贴」可在任意位置放置便签。')}</div>`;
+    list.innerHTML = `<div class="ref-empty">${t('还没有批注。选中正文文字即可高亮；点工具栏「便利贴」可在任意位置放置便签。')}</div>`;
     return;
   }
   for (const a of anns) {
@@ -1491,12 +1535,12 @@ function renderAnnotList() {
     item.innerHTML = `
       <div class="a-head">
         <span class="a-color" style="background:${esc(a.color || '#ffe74a')}"></span>
-        <span>${a.type === 'sticky' ? t('📌 便利贴') : t('🖍 高亮')}</span>
-        <button class="a-del" title="${t('删除')}">✕</button>
+        <span>${icon(a.type === 'sticky' ? 'pushpin-line' : 'mark-pen-line')} ${a.type === 'sticky' ? t('便利贴') : t('高亮')}</span>
+        <button class="a-del" title="${t('删除')}" aria-label="${t('删除')}">${icon('close-line')}</button>
         <span class="a-page">${tf('第 {n} 页', { n: a.page })}</span>
       </div>
       ${a.text ? `<div class="a-text">“${esc(a.text)}”</div>` : ''}
-      ${a.comment ? `<div class="a-comment markdown"><span class="a-comment-icon">💬</span>${renderMarkdown(a.comment)}</div>` : ''}`;
+      ${a.comment ? `<div class="a-comment markdown"><span class="a-comment-icon">${icon('chat-1-line')}</span>${renderMarkdown(a.comment)}</div>` : ''}`;
     item.querySelector('.a-del').addEventListener('click', (e) => {
       e.stopPropagation();
       viewer.removeAnnotation(a.id);
@@ -1509,6 +1553,7 @@ function renderAnnotList() {
     });
     list.appendChild(item);
   }
+  hydrateMarkdown(list).catch(() => {});
 }
 
 /* ---- 引用面板 ---- */
@@ -1545,7 +1590,7 @@ function renderDownloadFailures(paper) {
   wrap.classList.toggle('hidden', !failed.length);
   if (!failed.length) { wrap.open = false; return; }
   if (wrap.dataset.paperId !== paper.id) { wrap.open = true; wrap.dataset.paperId = paper.id; }
-  $('#refsDownloadFailuresSummary').textContent = tf('⚠️ {n} 条论文尚未下载（展开查看失败原因并重试）', { n: failed.length });
+  $('#refsDownloadFailuresSummary').textContent = tf('{n} 条论文尚未下载（展开查看失败原因并重试）', { n: failed.length });
   const list = $('#refsDownloadFailuresList');
   list.innerHTML = '';
   for (const ext of failed) {
@@ -1556,7 +1601,7 @@ function renderDownloadFailures(paper) {
         <div class="df-title">${inlineMd(ext.title || '(未知标题)')}</div>
         <div class="df-reason">${esc(ext.downloadError)}</div>
       </div>
-      <button class="btn small df-retry">${t('↻ 重试')}</button>`;
+      <button class="btn small df-retry">${t('重试')}</button>`;
     const btn = item.querySelector('.df-retry');
     btn.addEventListener('click', () => downloadOneRef(ext, btn));
     list.appendChild(item);
@@ -1627,7 +1672,7 @@ function renderRefLists() {
       item.innerHTML = `
         <div class="r-title">${inlineMd(paper.title)}</div>
         <div class="r-sub">${esc((paper.authors || []).slice(0, 3).join(', '))}${paper.year ? ' · ' + esc(paper.year) : ''} · ${t('来源')}:${esc(link.source)}</div>
-        <button class="r-unlink" title="${t(unlinkTitle)}">✕</button>`;
+        <button class="r-unlink" title="${t(unlinkTitle)}" aria-label="${t(unlinkTitle)}">${icon('link-unlink')}</button>`;
       item.querySelector('.r-unlink').addEventListener('click', async (e) => {
         e.stopPropagation();
         const origins = link.libraryLinks || [{ id: link.id, libraryId: link.libraryId }];
@@ -1652,7 +1697,7 @@ function renderRefLists() {
     }
     const head = document.createElement('div');
     head.className = 'ext-head';
-    head.textContent = tf('◌ 未入库 {n} 条（可下载入库，自动建立关联）', { n: arr.length });
+    head.textContent = tf('未入库 {n} 条（可下载入库，自动建立关联）', { n: arr.length });
     el.appendChild(head);
     for (const ext of arr) {
       const inLib = matchExtToLibrary(ext);
@@ -1662,7 +1707,7 @@ function renderRefLists() {
         <div class="r-title">${inlineMd(ext.title || '(未知标题)')}</div>
         <div class="r-sub">${esc((ext.authors || []).slice(0, 3).join(', '))}${ext.year ? ' · ' + esc(ext.year) : ''}${ext.venue ? ' · ' + esc(ext.venue) : ''}${ext.citeCount ? (getLang() === 'en' ? ' · cited ' + ext.citeCount : ' · 被引 ' + ext.citeCount) : ''}</div>
         <div class="r-sub ext-doi">${esc(ext.doi || '')}</div>
-        <button class="btn small ext-dl">${inLib ? t('✓ 已在库中 · 关联') : t('⏬ 下载入库')}</button>`;
+        <button class="btn small ext-dl">${inLib ? t('已在库中 · 关联') : t('下载入库')}</button>`;
       const btn = item.querySelector('.ext-dl');
       if (inLib) btn.classList.add('inlib');
       btn.addEventListener('click', async (e) => {
@@ -1692,7 +1737,7 @@ async function downloadOneRef(ext, btn) {
   const paperId = state.readerPaperId;
   const orig = btn.textContent;
   btn.disabled = true;
-  btn.textContent = t('⏳ 下载中…');
+  btn.textContent = t('下载中…');
   refsProgressUI.begin();
   let r;
   try { r = await bridge.downloadRef(paperId, ext.key); }
@@ -1774,7 +1819,7 @@ async function fetchReferencesFor(paperId) {
 function renderUnresolvedRefs(list) {
   const wrap = $('#refsUnresolvedWrap');
   if (!list || !list.length) { wrap.classList.add('hidden'); wrap.open = false; return; }
-  $('#refsUnresolvedSummary').textContent = tf('⚠️ {n} 条参考文献未能在线识别（点击展开，可用「手动关联」补录）', { n: list.length });
+  $('#refsUnresolvedSummary').textContent = tf('{n} 条参考文献未能在线识别（点击展开，可用「手动关联」补录）', { n: list.length });
   $('#refsUnresolvedList').innerHTML = list.map(e => `<div class="unresolved-item">${esc(e)}</div>`).join('');
   wrap.classList.remove('hidden');
 }
@@ -1838,7 +1883,7 @@ function renderRefsProgress(root, p) {
   const countEl = root.querySelector('[data-rp-count]');
   const fill = root.querySelector('[data-rp-fill]');
   const item = root.querySelector('[data-rp-item]');
-  const stageName = { citations: t('📥 抓取被引'), references: t('📤 抓取引用（参考文献）'), download: t('⏬ 下载引用文献') }[p.stage] || p.stage || t('抓取中');
+  const stageName = { citations: t('抓取被引'), references: t('抓取引用（参考文献）'), download: t('下载引用文献') }[p.stage] || p.stage || t('抓取中');
   stageEl.textContent = stageName;
   const stats = [];
   if (p.active > 0) stats.push(tf('{n} 进行中', { n: p.active }));
@@ -2035,7 +2080,7 @@ function buildRelationSection(container, arr, label, color, onJump, searchKey) {
   if (arr.length) {
     const all = document.createElement('button');
     all.className = 'gs-bib-all';
-    all.textContent = t('📋 全部 BibTeX');
+    all.innerHTML = icon('file-copy-line') + `<span>${t('全部 BibTeX')}</span>`;
     all.title = t('复制该区全部论文的 BibTeX');
     all.addEventListener('click', () =>
       copyText(arr.map(x => bibtexOf(x.paper)).join('\n\n'), tf('已复制 {n} 条 BibTeX', { n: arr.length })));
@@ -2073,7 +2118,7 @@ function buildRelationSection(container, arr, label, color, onJump, searchKey) {
           <div class="gs-item-title">${inlineMd(x.paper.title)}</div>
           <div class="gs-item-sub">${esc((x.paper.authors || []).join(', ') || t('未知作者'))}${x.paper.year ? ' · ' + esc(x.paper.year) : ''}</div>
         </div>
-        <button class="gs-bib" title="${t('复制该论文 BibTeX')}">📋</button>`;
+        <button class="gs-bib" title="${t('复制该论文 BibTeX')}" aria-label="${t('复制该论文 BibTeX')}">${icon('file-copy-line')}</button>`;
       item.querySelector('.gs-bib').addEventListener('click', (e) => {
         e.stopPropagation();
         copyText(bibtexOf(x.paper), t('已复制 BibTeX'));
@@ -2139,7 +2184,7 @@ function buildSimilarSection(container, id, onJump) {
   if (!sims.length) return;
   const head = document.createElement('div');
   head.className = 'gs-rel-head';
-  head.innerHTML = `<b style="color:#2ec4b6">${t('📊 相似论文：')}</b><span class="cnt">${sims.length} · ${t('按参考文献与被引重叠度')}</span>`;
+  head.innerHTML = `<b style="color:#2ec4b6">${t('相似论文：')}</b><span class="cnt">${sims.length} · ${t('按参考文献与被引重叠度')}</span>`;
   container.appendChild(head);
   const list = document.createElement('div');
   list.className = 'gs-rel-list';
@@ -2171,11 +2216,11 @@ function showGraphSide(id, selectedIds) {
   if (selectedIds && selectedIds.length > 1) {
     // 网络视图勾勒最短关联；时间线视图勾勒两两之间的全部路径
     const info = graph && graph.pathInfo;
-    let msg = tf('◈ 已多选 {n} 篇，它们之间的最短关联已用轮廓高亮', { n: selectedIds.length });
+    let msg = tf('已多选 {n} 篇，它们之间的最短关联已用轮廓高亮', { n: selectedIds.length });
     if (info && info.mode === 'all') {
       msg = info.edgeCount
-        ? tf('◈ 已多选 {n} 篇，它们之间的全部路径已高亮（途经 {p} 篇论文、{e} 条引用）', { n: selectedIds.length, p: info.nodeCount, e: info.edgeCount })
-        : tf('◈ 已多选 {n} 篇，它们之间没有引用路径', { n: selectedIds.length });
+        ? tf('已多选 {n} 篇，它们之间的全部路径已高亮（途经 {p} 篇论文、{e} 条引用）', { n: selectedIds.length, p: info.nodeCount, e: info.edgeCount })
+        : tf('已多选 {n} 篇，它们之间没有引用路径', { n: selectedIds.length });
     }
     multi = `<div class="gs-multi">${esc(msg)}</div>`;
   }
@@ -2191,20 +2236,27 @@ function showGraphSide(id, selectedIds) {
     state.graphSelectedId = pid;
     showGraphSide(pid, graph.selectedIds);
   };
-  buildRelationSection($('#graphSideRefs'), refs, t('📤 它引用的：'), '#4aa3ff', jump, 'graphRefs');
-  buildRelationSection($('#graphSideCites'), cites, t('📥 引用它的：'), '#ff7a4a', jump, 'graphCites');
+  buildRelationSection($('#graphSideRefs'), refs, t('它引用的：'), '#4aa3ff', jump, 'graphRefs');
+  buildRelationSection($('#graphSideCites'), cites, t('引用它的：'), '#ff7a4a', jump, 'graphCites');
   buildSimilarSection($('#graphSideSim'), id, jump);
   if (extN) {
     const ext = document.createElement('div');
     ext.className = 'cnt';
     ext.style.marginTop = '4px';
-    ext.textContent = tf('◌ 另有 {n} 条未入库引用，可在阅读器「引用」页签下载', { n: extN });
+    ext.textContent = tf('另有 {n} 条未入库引用，可在阅读器「引用」页签下载', { n: extN });
     $('#graphSideCites').appendChild(ext);
   }
 }
 
 /* ---------------- 事件绑定 ---------------- */
 function bindEvents() {
+  if (!isWeb) {
+    bridge.windowState().then(syncWindowControls).catch(() => {});
+    bridge.onWindowStateChanged(syncWindowControls);
+    $('#btnWindowMinimize').addEventListener('click', () => bridge.windowMinimize());
+    $('#btnWindowMaximize').addEventListener('click', () => bridge.windowToggleMaximize());
+    $('#btnWindowClose').addEventListener('click', () => bridge.windowClose());
+  }
   $('#brandHome').addEventListener('click', () => { showView('library'); renderLibrary(); });
   $('#btnNotes').addEventListener('click', () => showView('notes'));
   $('#btnNotesBack').addEventListener('click', () => { showView('library'); renderLibrary(); });
@@ -2513,14 +2565,19 @@ function bindEvents() {
     viewer.createHighlightFromSelection(viewer.hlColor, true);
     renderAnnotList();
   });
-  $('#selToNote').addEventListener('click', async () => {
+  const quoteSelection = async focus => {
     const selection = viewer._boundPopup;
     if (!selection || !selection.text) return;
+    const annotation = viewer.createHighlightFromSelection(viewer.hlColor, false);
+    if (!annotation) return;
     $('#selPopup').classList.add('hidden');
     window.getSelection()?.removeAllRanges();
-    await notesWorkspace.addExcerpt(state.readerPaperId, selection.text, selection.pageNum);
-    toast(t('已摘录到笔记，正在自动保存'));
-  });
+    await notesWorkspace.addExcerpt(state.readerPaperId, selection.text, selection.pageNum, annotation, focus);
+    renderAnnotList();
+    toast(t(focus ? '已插入证据，可继续写想法' : '已引用到笔记，正在自动保存'));
+  };
+  $('#selToNote').addEventListener('click', () => quoteSelection(false));
+  $('#selToNoteWrite').addEventListener('click', () => quoteSelection(true));
   $('#selSearch').addEventListener('click', async () => {
     const text = String(viewer._boundPopup?.text || window.getSelection()?.toString() || '').trim().replace(/\s+/g, ' ');
     if (!text) return;
@@ -2539,7 +2596,7 @@ function bindEvents() {
     $('#selPopup').classList.add('hidden');
   });
 
-  $('#highlightMenu').addEventListener('click', (e) => {
+  $('#highlightMenu').addEventListener('click', async e => {
     const menu = $('#highlightMenu');
     const id = menu.dataset.annotationId;
     const ann = viewer && viewer.annotations.find(a => a.id === id);
@@ -2547,6 +2604,7 @@ function bindEvents() {
     const color = e.target.closest('.hl-dot');
     if (color) viewer.updateAnnotation(id, { color: color.dataset.color });
     else if (e.target.closest('#highlightMenuComment')) viewer.openNotePopup(ann, e.clientX, e.clientY);
+    else if (e.target.closest('#highlightMenuToNote')) await notesWorkspace.addExcerpt(state.readerPaperId, ann.text, ann.page, ann, false);
     else if (e.target.closest('#highlightMenuDelete')) viewer.removeAnnotation(id);
     else return;
     menu.classList.add('hidden');
@@ -2560,7 +2618,10 @@ function bindEvents() {
     $('#notePopupMarkdown').classList.toggle('hidden', !preview);
     $('#notePopupEdit').classList.toggle('btn-primary', !preview);
     $('#notePopupPreview').classList.toggle('btn-primary', preview);
-    if (preview) $('#notePopupMarkdown').innerHTML = renderMarkdown($('#notePopupText').value) || `<span class="note-empty">${t('暂无批注')}</span>`;
+    if (preview) {
+      $('#notePopupMarkdown').innerHTML = renderMarkdown($('#notePopupText').value) || `<span class="note-empty">${t('暂无批注')}</span>`;
+      hydrateMarkdown($('#notePopupMarkdown')).catch(() => {});
+    }
   };
   $('#notePopupEdit').addEventListener('click', () => setNotePopupMode('edit'));
   $('#notePopupPreview').addEventListener('click', () => setNotePopupMode('preview'));
@@ -2578,6 +2639,43 @@ function bindEvents() {
     }
   }));
 
+  const panelResizer = $('#readerPanelResizer');
+  let resizingPanel = false;
+  panelResizer.addEventListener('pointerdown', event => {
+    if ($('#readerPanel').classList.contains('collapsed')) return;
+    resizingPanel = true;
+    panelResizer.setPointerCapture(event.pointerId);
+    panelResizer.classList.add('active');
+    event.preventDefault();
+  });
+  panelResizer.addEventListener('pointermove', event => {
+    if (!resizingPanel) return;
+    const right = $('#readerBody').getBoundingClientRect().right;
+    applyPanelWidth(right - event.clientX);
+  });
+  const finishPanelResize = () => {
+    if (!resizingPanel) return;
+    resizingPanel = false;
+    panelResizer.classList.remove('active');
+    applyPanelWidth(parseInt($('#readerPanel').style.flexBasis, 10), true);
+    if (viewer && viewer.doc && Math.abs(viewer.zoomRatio() - 1) < 0.02) viewer.fitWidth().then(updateZoomLabel);
+  };
+  panelResizer.addEventListener('pointerup', finishPanelResize);
+  panelResizer.addEventListener('pointercancel', finishPanelResize);
+  panelResizer.addEventListener('dblclick', () => applyPanelWidth(420, true));
+  panelResizer.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowLeft' ? 24 : -24;
+    applyPanelWidth(parseInt($('#readerPanel').style.flexBasis, 10) + delta, true);
+  });
+  $('#readerNoteFocus').addEventListener('click', () => {
+    const focused = $('#readerView').classList.toggle('note-focus');
+    if (focused) applyPanelCollapsed(false, true);
+    $('#readerNoteFocus').textContent = t(focused ? '返回双栏' : '笔记专注');
+    if (!focused && viewer && viewer.doc) viewer.fitWidth().then(updateZoomLabel);
+  });
+
   // 信息
   $('#btnSaveMeta').addEventListener('click', saveMeta);
   $('#btnDeletePaper').addEventListener('click', deleteCurrentPaper);
@@ -2594,11 +2692,11 @@ function bindEvents() {
   $('#btnFetchReferences').addEventListener('click', () => fetchReferencesFor(state.readerPaperId));
   $('#btnFetchCitations').addEventListener('click', () => fetchCitationsFor(state.readerPaperId));
   $('#btnAutoMatch').addEventListener('click', () => autoMatchFor(state.readerPaperId));
-  $('#btnDlAllOut').addEventListener('click', () => {
-    if (confirm(t('将逐条解析并下载全部「未入库参考文献」的开放获取 PDF（arXiv / OpenAlex OA）。\n下载的论文默认无评分，并自动与本文建立引用关联。开始吗？'))) downloadAllRefs('out');
+  $('#btnDlAllOut').addEventListener('click', async () => {
+    if (await confirmDialog({ title: t('下载全部参考文献'), message: t('将逐条解析并下载全部「未入库参考文献」的开放获取 PDF（arXiv / OpenAlex OA）。\n下载的论文默认无评分，并自动与本文建立引用关联。开始吗？'), confirmText: t('开始下载'), danger: false })) downloadAllRefs('out');
   });
-  $('#btnDlAllIn').addEventListener('click', () => {
-    if (confirm(t('将逐条解析并下载全部「未入库被引文献」的开放获取 PDF（arXiv / OpenAlex OA）。\n下载的论文默认无评分，并自动与本文建立被引关联。开始吗？'))) downloadAllRefs('in');
+  $('#btnDlAllIn').addEventListener('click', async () => {
+    if (await confirmDialog({ title: t('下载全部被引文献'), message: t('将逐条解析并下载全部「未入库被引文献」的开放获取 PDF（arXiv / OpenAlex OA）。\n下载的论文默认无评分，并自动与本文建立被引关联。开始吗？'), confirmText: t('开始下载'), danger: false })) downloadAllRefs('in');
   });
 
   // 排序方式

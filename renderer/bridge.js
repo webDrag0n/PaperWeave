@@ -912,6 +912,11 @@ const webBridge = {
     }
     return { ok: true, matched: matches.length, added };
   },
+  async windowMinimize() { return false; },
+  async windowToggleMaximize() { return false; },
+  async windowState() { return { maximized: false, frame: true }; },
+  async windowClose() { window.close(); return true; },
+  onWindowStateChanged() { return () => {}; },
   async selftestViewport() {
     return { width: window.innerWidth, height: window.innerHeight, resized: false };
   },

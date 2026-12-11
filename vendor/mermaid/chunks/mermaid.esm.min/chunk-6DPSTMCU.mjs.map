@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["../../../src/diagrams/common/containment.ts"],
+  "sourcesContent": ["/**\n * True when `parentId` is `childId` itself or one of its descendants, so making `parentId`\n * the parent of `childId` would close a containment cycle.\n */\nexport const wouldCreateContainmentCycle = (\n  childId: string,\n  parentId: string,\n  getParentId: (id: string) => string | undefined\n): boolean => {\n  const visited = new Set<string>();\n  let currentId: string | undefined = parentId;\n  while (currentId !== undefined && !visited.has(currentId)) {\n    if (currentId === childId) {\n      return true;\n    }\n    visited.add(currentId);\n    currentId = getParentId(currentId);\n  }\n  return false;\n};\n"],
+  "mappings": "yCAIO,IAAMA,EAA8BC,EAAA,CACzCC,EACAC,EACAC,IACY,CACZ,IAAMC,EAAU,IAAI,IAChBC,EAAgCH,EACpC,KAAOG,IAAc,QAAa,CAACD,EAAQ,IAAIC,CAAS,GAAG,CACzD,GAAIA,IAAcJ,EAChB,MAAO,GAETG,EAAQ,IAAIC,CAAS,EACrBA,EAAYF,EAAYE,CAAS,CACnC,CACA,MAAO,EACT,EAf2C",
+  "names": ["wouldCreateContainmentCycle", "__name", "childId", "parentId", "getParentId", "visited", "currentId"]
+}

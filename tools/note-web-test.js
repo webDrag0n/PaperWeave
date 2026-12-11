@@ -10,7 +10,8 @@ const path = require('node:path');
     setItem: (key, value) => store.set(key, String(value)),
     removeItem: key => store.delete(key),
   };
-  globalThis.window = {};
+  let windowClosed = false;
+  globalThis.window = { close() { windowClosed = true; } };
   const now = Date.now();
   const papers = [
     { id: 'p_a', title: 'Paper A', authors: [], year: '2024', doi: '', abstract: '', tags: [], notes: '# 网页旧笔记', file: 'a.pdf', rating: 1, externalRefs: [], addedAt: now, updatedAt: now },
@@ -51,4 +52,12 @@ const path = require('node:path');
   assert.deepEqual((await webBridge.getNote(shared.id)).paperIds, []);
   assert.ok((await webBridge.getNote(legacy.id)).deletedAt);
   console.log('PASS webBridge 最近删除恢复与论文删除清理');
+
+  assert.equal(await webBridge.windowMinimize(), false);
+  assert.equal(await webBridge.windowToggleMaximize(), false);
+  assert.deepEqual(await webBridge.windowState(), { maximized: false, frame: true });
+  assert.equal(await webBridge.windowClose(), true);
+  assert.equal(windowClosed, true);
+  assert.equal(typeof webBridge.onWindowStateChanged(), 'function');
+  console.log('PASS webBridge 窗口控制降级');
 })().catch(error => { console.error(error); process.exit(1); });
