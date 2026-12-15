@@ -22,15 +22,17 @@ try {
   fs.writeFileSync(path.join(legacyDir, 'papers.json'), JSON.stringify({ papers: [paper('p_legacy', 'Legacy', '# 原始笔记\n\n保留 **全部** 内容')] }));
   const legacy = new Store(legacyDir);
   const legacyPaper = legacy.getPaper('p_legacy');
-  assert.ok(legacyPaper.primaryNoteId);
-  assert.equal(legacy.listNotes().length, 1);
-  assert.equal(legacy.listNotes()[0].content, '# 原始笔记\n\n保留 **全部** 内容');
-  assert.equal(legacyPaper.notes, legacy.listNotes()[0].content);
-  const migratedId = legacyPaper.primaryNoteId;
+  assert.equal(legacy.listNotes().length, 0, '历史笔记被一次性清空');
+  assert.equal(legacyPaper.primaryNoteId, null);
+  assert.equal(legacyPaper.notes, '');
+  const backup = fs.readdirSync(legacyDir).find(name => name.startsWith('notes.json.reset-'));
+  assert.ok(backup && fs.readFileSync(path.join(legacyDir, backup), 'utf8').includes('原始笔记'), '清空前保留备份');
   const restarted = new Store(legacyDir);
-  assert.equal(restarted.listNotes().length, 1, '重启不重复迁移');
-  assert.equal(restarted.getPaper('p_legacy').primaryNoteId, migratedId);
-  console.log('PASS 旧 notes 原样迁移且重启幂等');
+  assert.equal(restarted.listNotes().length, 0, '重启不重复清空');
+  restarted.updatePaper('p_legacy', { notes: '# 重建主笔记' });
+  assert.ok(restarted.getPaper('p_legacy').primaryNoteId);
+  assert.equal(new Store(legacyDir).listNotes().length, 1, '重建的主笔记重启后保留');
+  console.log('PASS 历史笔记一次性清空、备份与重建');
 
   const store = new Store(path.join(root, 'main'));
   store.addPaper(paper('p_a', 'Paper A'));

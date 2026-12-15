@@ -8,7 +8,7 @@ function uid(p = 'p_') { return p + Date.now().toString(36) + Math.random().toSt
 /* ---------------- Web 模式存储 ---------------- */
 const LS_KEY = 'paperweave_data_v1';
 
-function webNoteTitle(paper) { return String(paper && paper.title || '未命名论文') + ' · 阅读笔记'; }
+function webNoteTitle(paper) { return '阅读笔记 | ' + String(paper && paper.title || '未命名论文'); }
 
 function reconcileWebNotes(raw) {
   let changed = false;
@@ -140,7 +140,18 @@ function loadData() {
         if (!Array.isArray(p.externalRefs)) p.externalRefs = [];
       }
       if (reconcileWebNotes(raw)) localStorage.setItem(LS_KEY, JSON.stringify(raw));
-      return { papers: raw.papers, libraries: raw.libraries, currentLibraryId: raw.currentLibraryId, annotations: raw.annotations || {}, notes: raw.notes };
+      // 一次性清空全部历史笔记（含主笔记镜像），清空前备份到独立 key。
+      // 主笔记不再自动创建，改为阅读器笔记页手动点击「为当前论文创建笔记」。
+      if (raw.notesReset !== 1) {
+        raw.notesReset = 1;
+        if (raw.notes.length) {
+          try { localStorage.setItem(LS_KEY + '_notesreset_backup', JSON.stringify(raw.notes)); } catch (_) {}
+        }
+        raw.notes = [];
+        for (const p of raw.papers) { p.primaryNoteId = null; p.notes = ''; }
+        localStorage.setItem(LS_KEY, JSON.stringify(raw));
+      }
+      return { papers: raw.papers, libraries: raw.libraries, currentLibraryId: raw.currentLibraryId, annotations: raw.annotations || {}, notes: raw.notes, notesReset: raw.notesReset };
     }
   } catch (_) {}
   return {
@@ -149,6 +160,7 @@ function loadData() {
     currentLibraryId: 'lib_default',
     annotations: {},
     notes: [],
+    notesReset: 1,
   };
 }
 function saveData(d) { localStorage.setItem(LS_KEY, JSON.stringify(d)); }

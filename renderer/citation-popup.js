@@ -1,5 +1,6 @@
 // 正文引用悬浮卡片：只负责展示与交互，数据和下载由 app.js 注入。
 import { t } from './i18n.js';
+import { inlineMd } from './markdown.js';
 
 export class CitationPopup {
   constructor({ root, onOpenPaper, onDownload }) {
@@ -81,7 +82,7 @@ export class CitationPopup {
     status.textContent = entry.kind === 'library' ? t('已在库中') : (entry.kind === 'external' ? t('未入库') : t('尚未识别'));
     const title = document.createElement('div');
     title.className = 'citation-title';
-    title.textContent = entry.title || (entry.paper && entry.paper.title) || t('（未知标题）');
+    title.innerHTML = inlineMd(entry.title || (entry.paper && entry.paper.title) || t('（未知标题）'));
     const source = entry.paper || entry.external || {};
     const authors = document.createElement('div');
     authors.className = 'citation-meta';

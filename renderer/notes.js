@@ -1,10 +1,40 @@
 import { NoteEditor } from './note-editor.js';
 import { icon } from './icons.js';
 import { confirmDialog } from './confirm.js';
+import { inlineMd } from './markdown.js';
+import { bindPanelResizer } from './panel-resizer.js';
 import { annotationBacklinks, extractInternalLinks, noteBacklinks, plainNoteText, relatedNotes, relatedPapers, searchNotes, searchPapers } from '../shared/note-core.mjs';
 
 function esc(value) {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function noteSnippetHtml(source, limit = 120) {
+  const text = String(source ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ');
+  let html = '';
+  let count = 0;
+  let last = 0;
+  const appendPlain = value => {
+    const plain = plainNoteText(value);
+    if (!plain || count >= limit) return;
+    const clipped = plain.slice(0, limit - count);
+    if (html && clipped) html += ' ';
+    html += inlineMd(clipped);
+    count += clipped.length;
+  };
+  for (const match of text.matchAll(/\$\$[^$\n]+\$\$|\$[^$\n]+?\$/g)) {
+    appendPlain(text.slice(last, match.index));
+    if (count >= limit) break;
+    const formula = match[0];
+    const length = formula.replace(/\$/g, '').length;
+    if (count && count + length > limit) break;
+    if (html) html += ' ';
+    html += inlineMd(formula);
+    count += length;
+    last = match.index + formula.length;
+  }
+  if (count < limit) appendPlain(text.slice(last));
+  return html;
 }
 
 export class NotesWorkspace {
@@ -22,7 +52,6 @@ export class NotesWorkspace {
     this.location = 'workspace';
     this.query = '';
     this.kindFilter = 'all';
-    this.paperFilter = '';
     this.libraryFilter = '';
     this.sort = 'updated';
     this.ready = false;
@@ -39,6 +68,7 @@ export class NotesWorkspace {
       onOpenPaper: (id, page, annotationId) => this.openPaper(id, page, annotationId),
       onInput: note => this._onEditorInput(note),
       onSaved: note => this._onSaved(note),
+      onDropEvidence: placement => this._insertDroppedEvidence(placement),
       onError: error => { if (error.code !== 'NOTE_CONFLICT') this.opts.toast(error.message, true); },
     });
   }
@@ -48,6 +78,22 @@ export class NotesWorkspace {
       this.initializing = (async () => {
         await this.refresh();
         this._bindStatic();
+        const layout = document.querySelector('.notes-layout');
+        this.panelResizer = bindPanelResizer({
+          handle: document.querySelector('#notesBrowserResizer'),
+          target: layout,
+          cssVariable: '--notes-browser-width',
+          storageKey: 'pg-notes-sidebar-width',
+          defaultWidth: 278,
+          minWidth: 190,
+          availableWidth: () => {
+            const mainWidth = window.innerWidth <= 720 ? 260 : window.innerWidth <= 1120 ? 300 : 320;
+            const contextWidth = getComputedStyle(document.querySelector('#noteContextPanel')).display === 'none' ? 0 : 304;
+            return (layout.clientWidth || window.innerWidth) - mainWidth - contextWidth;
+          },
+          label: this.t('调整笔记列表宽度'),
+          title: this.t('拖动调整宽度，双击恢复默认宽度'),
+        });
         this.ready = true;
         this.renderAll();
       })();
@@ -73,8 +119,7 @@ export class NotesWorkspace {
   _bindStatic() {
     document.querySelector('#btnNewNote').addEventListener('click', () => this.createNote());
     document.querySelector('#notesKindFilter').addEventListener('change', event => { this.kindFilter = event.target.value; this.renderList(); });
-    document.querySelector('#notesPaperFilter').addEventListener('change', event => { this.paperFilter = event.target.value; this.renderList(); });
-    document.querySelector('#notesLibraryFilter').addEventListener('change', event => { this.libraryFilter = event.target.value; this.paperFilter = ''; this.renderFilterOptions(); this.renderList(); });
+    document.querySelector('#notesLibraryFilter').addEventListener('change', event => { this.libraryFilter = event.target.value; this.renderFilterOptions(); this.renderList(); });
     document.querySelector('#notesSort').addEventListener('change', event => { this.sort = event.target.value; this.renderList(); });
     document.querySelector('#notesList').addEventListener('click', event => {
       const item = event.target.closest('[data-note-id]');
@@ -87,21 +132,17 @@ export class NotesWorkspace {
       else if (action === 'permanent') this.deleteCurrent(true);
     });
     document.querySelector('#noteContextPanel').addEventListener('click', event => this._contextClick(event));
-    document.querySelector('#readerNewNote').addEventListener('click', () => this.createNote({ paperId: this.readerPaperId }));
-    document.querySelector('#readerNewPrimaryNote').addEventListener('click', () => this.createNote({ paperId: this.readerPaperId, primary: true }));
-    document.querySelector('#readerLinkNote').addEventListener('click', () => this.linkExistingToReader());
-    document.querySelector('#readerAllNotes').addEventListener('click', () => { this.opts.onShowNotes(); this.show(this.currentId); });
-    document.querySelector('#readerLinkedNotes').addEventListener('click', event => {
-      const open = event.target.closest('[data-reader-note]');
-      if (open) { this.openNote(open.dataset.readerNote); return; }
-      const unlink = event.target.closest('[data-reader-unlink]');
-      if (unlink) this.unlinkPaper(unlink.dataset.readerUnlink, this.readerPaperId);
-    });
+    document.querySelector('#readerCreateNote').addEventListener('click', () => this.createReaderPrimaryNote());
   }
 
   async show(noteId) {
     await this.init();
     this.location = 'workspace';
+    this.panelResizer.refresh();
+    if (this.opts.getCurrentLibraryId) {
+      this.libraryFilter = this.opts.getCurrentLibraryId() || '';
+      this.renderFilterOptions();
+    }
     this.editor.mount(document.querySelector('#noteEditorMount'), false);
     const target = noteId || this.workspaceNoteId || this.currentId;
     const first = target ? this.notes.find(note => note.id === target) : this.visibleNotes()[0];
@@ -109,19 +150,38 @@ export class NotesWorkspace {
     else { this.currentId = null; await this.editor.load(null); this.renderAll(); }
   }
 
-  async enterReader(paperId, preferredNoteId = null) {
+  // 阅读器笔记页只展示该论文的主笔记；没有主笔记时显示「为当前论文创建笔记」按钮
+  async enterReader(paperId) {
     await this.init();
     this.location = 'reader';
     this.readerPaperId = paperId;
     this.editor.mount(document.querySelector('#readerNoteEditorMount'), true);
-    const linked = this.notes.filter(note => !note.deletedAt && note.paperIds.includes(paperId));
-    const paper = this.papers.find(item => item.id === paperId);
-    const preferred = this.notes.find(note => note.id === preferredNoteId && !note.deletedAt);
-    const current = linked.find(note => note.id === this.currentId);
-    const target = preferred || current || linked.find(note => note.id === paper?.primaryNoteId) || linked[0];
-    if (target) await this.openNote(target.id, { keepReader: true });
+    const paper = this.paperById(paperId);
+    const primary = paper && paper.primaryNoteId
+      ? this.notes.find(note => note.id === paper.primaryNoteId && !note.deletedAt)
+      : null;
+    if (primary) await this.openNote(primary.id, { keepReader: true });
     else { this.currentId = null; await this.editor.load(null); }
     this.renderAll();
+  }
+
+  // 手动创建当前论文的主笔记，命名为「阅读笔记 | 论文标题」
+  async createReaderPrimaryNote() {
+    const paper = this.paperById(this.readerPaperId);
+    if (!paper) return null;
+    const existing = paper.primaryNoteId
+      ? this.notes.find(note => note.id === paper.primaryNoteId && !note.deletedAt)
+      : null;
+    if (existing) { await this.openNote(existing.id, { keepReader: true }); return existing; }
+    await this.editor.flush();
+    const note = await this.bridge.createNote({
+      title: this.tf('阅读笔记 | {title}', { title: paper.title || this.t('未命名论文') }),
+      content: '', paperIds: [paper.id], tags: [],
+    });
+    await this.bridge.linkNote(note.id, paper.id, true);
+    await this.refresh();
+    await this.openNote(note.id, { keepReader: true });
+    return note;
   }
 
   currentNote() { return this.notes.find(note => note.id === this.currentId) || null; }
@@ -133,7 +193,6 @@ export class NotesWorkspace {
     if (this.kindFilter === 'standalone') list = list.filter(note => !note.paperIds.length);
     if (this.kindFilter === 'primary') list = list.filter(note => this.isPrimary(note));
     if (this.libraryFilter) list = list.filter(note => note.paperIds.some(id => (this.paperById(id)?.libraryIds || []).includes(this.libraryFilter)));
-    if (this.paperFilter) list = list.filter(note => note.paperIds.includes(this.paperFilter));
     const query = this.query.trim().toLocaleLowerCase();
     if (query) {
       list = list.filter(note => {
@@ -159,7 +218,7 @@ export class NotesWorkspace {
     this.renderList();
     this.renderDocumentActions();
     this.renderContext();
-    this.renderReaderList();
+    this.renderReaderPanel();
   }
 
   renderFilterOptions() {
@@ -167,10 +226,6 @@ export class NotesWorkspace {
     const libraries = this.opts.getLibraries ? this.opts.getLibraries() : [];
     librarySelect.innerHTML = `<option value="">${this.t('全部论文库')}</option>` + libraries.map(library => `<option value="${esc(library.id)}">${esc(library.name)}</option>`).join('');
     librarySelect.value = this.libraryFilter;
-    const paperSelect = document.querySelector('#notesPaperFilter');
-    const papers = this.libraryFilter ? this.papers.filter(paper => (paper.libraryIds || []).includes(this.libraryFilter)) : this.papers;
-    paperSelect.innerHTML = `<option value="">${this.t('全部关联论文')}</option>` + papers.map(paper => `<option value="${esc(paper.id)}">${esc(paper.title)}</option>`).join('');
-    paperSelect.value = this.paperFilter;
     document.querySelector('#notesKindFilter').value = this.kindFilter;
     document.querySelector('#notesSort').value = this.sort;
   }
@@ -182,8 +237,8 @@ export class NotesWorkspace {
     box.innerHTML = list.map(note => {
       const papers = note.paperIds.map(id => this.paperById(id)).filter(Boolean);
       return `<button type="button" class="note-list-item ${note.id === this.currentId ? 'active' : ''} ${note.deletedAt ? 'deleted' : ''}" data-note-id="${esc(note.id)}">
-        <span class="note-list-title">${this.isPrimary(note) ? '<span class="note-primary-mark" title="' + this.t('论文主笔记') + '">' + icon('star-fill') + '</span>' : ''}${esc(note.title || this.t('无标题笔记'))}</span>
-        <span class="note-list-snippet">${esc(plainNoteText(note.content).slice(0, 120) || this.t('暂无正文'))}</span>
+        <span class="note-list-title">${this.isPrimary(note) ? '<span class="note-primary-mark" title="' + this.t('论文主笔记') + '">' + icon('star-fill') + '</span>' : ''}${inlineMd(note.title || this.t('无标题笔记'))}</span>
+        <span class="note-list-snippet">${noteSnippetHtml(note.content) || this.t('暂无正文')}</span>
         <span class="note-list-meta"><span>${esc(this._date(note.updatedAt))}</span><span>${papers.slice(0, 2).map(paper => icon('file-text-line') + ' ' + esc(paper.title)).join(' · ')}</span></span>
       </button>`;
     }).join('');
@@ -202,25 +257,19 @@ export class NotesWorkspace {
       : `<span class="note-document-id">${this.isPrimary(note) ? icon('star-fill') + ' ' + this.t('论文主笔记') : this.t('独立笔记')}</span><button class="btn small btn-danger" data-note-action="delete">${this.t('移到最近删除')}</button>`;
   }
 
-  renderReaderList() {
+  renderReaderPanel() {
     if (!this.readerPaperId) return;
-    const paper = this.paperById(this.readerPaperId);
-    const linked = this.notes.filter(note => !note.deletedAt && note.paperIds.includes(this.readerPaperId));
-    document.querySelector('#readerLinkedNotes').innerHTML = linked.map(note => `
-      <span class="reader-note-chip ${note.id === this.currentId ? 'active' : ''}">
-        <button type="button" data-reader-note="${esc(note.id)}">${note.id === paper?.primaryNoteId ? icon('star-fill') + ' ' : ''}${esc(note.title || this.t('无标题笔记'))}</button>
-        <button type="button" data-reader-unlink="${esc(note.id)}" title="${this.t('解除与当前论文的关联')}" aria-label="${this.t('解除与当前论文的关联')}">${icon('close-line')}</button>
-      </span>`).join('');
-    document.querySelector('#readerNotesEmpty').classList.toggle('hidden', !!this.currentNote() || linked.length > 0);
-    document.querySelector('#readerNoteEditorMount').classList.toggle('hidden', !this.currentNote());
-    document.querySelector('#readerNewPrimaryNote').classList.toggle('hidden', !!paper?.primaryNoteId);
+    const has = !!this.currentNote();
+    document.querySelector('#readerNotesEmpty').classList.toggle('hidden', has);
+    document.querySelector('#readerNoteEditorMount').classList.toggle('hidden', !has);
   }
 
   async openNote(id, { keepReader = false } = {}) {
     await this.init();
     const note = this.notes.find(item => item.id === id);
     if (!note) { this.opts.toast(this.t('笔记不存在'), true); return null; }
-    if (!keepReader && this.location === 'reader' && !note.paperIds.includes(this.readerPaperId)) {
+    if (!keepReader && this.location === 'reader') {
+      // 阅读器笔记页只展示论文主笔记，其他笔记一律在笔记中心打开
       this.opts.onShowNotes();
       this.location = 'workspace';
       this.editor.mount(document.querySelector('#noteEditorMount'), false);
@@ -235,7 +284,7 @@ export class NotesWorkspace {
 
   async createNote({ paperId = null, primary = false } = {}) {
     await this.editor.flush();
-    const associated = paperId || this.paperFilter;
+    const associated = paperId;
     const note = await this.bridge.createNote({ title: this.t('无标题笔记'), content: '', paperIds: associated ? [associated] : [], tags: [] });
     if (associated && primary) await this.bridge.linkNote(note.id, associated, true);
     await this.refresh();
@@ -285,13 +334,8 @@ export class NotesWorkspace {
     const note = this.notes.find(item => item.id === noteId);
     if (!note) return;
     await this.editor.flush();
-    const updated = await this.bridge.unlinkNote(noteId, paperId);
+    await this.bridge.unlinkNote(noteId, paperId);
     await this.refresh();
-    if (this.location === 'reader' && updated && !updated.paperIds.includes(this.readerPaperId)) {
-      const next = this.notes.find(item => !item.deletedAt && item.paperIds.includes(this.readerPaperId));
-      if (next) await this.openNote(next.id);
-      else { this.currentId = null; await this.editor.load(null); this.renderAll(); }
-    }
     this.opts.toast(this.t('已解除关联，笔记内容仍保留'));
   }
 
@@ -300,17 +344,6 @@ export class NotesWorkspace {
     if (!note) return;
     const items = this.papers.filter(paper => !note.paperIds.includes(paper.id));
     this._openPicker('paper', items, paper => this.linkPaper(paper.id));
-  }
-
-  linkExistingToReader() {
-    const items = this.notes.filter(note => !note.deletedAt && !note.paperIds.includes(this.readerPaperId));
-    this._openPicker('note', items, note => this.linkPaperForNote(note.id, this.readerPaperId));
-  }
-
-  async linkPaperForNote(noteId, paperId) {
-    const updated = await this.bridge.linkNote(noteId, paperId, false);
-    await this.refresh();
-    if (updated) await this.openNote(noteId);
   }
 
   _openPicker(kind, items, onSelect) {
@@ -436,23 +469,40 @@ export class NotesWorkspace {
   async revealAnnotation(paperId, annotationId) {
     const ids = annotationBacklinks(this.notes, paperId, annotationId);
     if (!ids.length) return false;
-    const linkedIds = ids.filter(id => {
-      const note = this.notes.find(item => item.id === id);
-      return note && note.paperIds.includes(paperId);
-    });
-    const targetId = ids.includes(this.currentId) ? this.currentId : (linkedIds[0] || ids[0]);
-    if (targetId !== this.currentId) await this.openNote(targetId, { keepReader: this.location === 'reader' });
-    if (this.location === 'reader') this.opts.onShowReaderNotes();
+    const paper = this.paperById(paperId);
+    const primaryId = paper && paper.primaryNoteId;
+    const inPrimary = ids.filter(id => id === primaryId);
+    const targetId = inPrimary.includes(this.currentId) ? this.currentId : (inPrimary[0] || ids[0]);
+    const keepReader = targetId === primaryId;
+    if (targetId !== this.currentId || (this.location === 'reader') !== keepReader) {
+      await this.openNote(targetId, { keepReader });
+    }
+    if (keepReader && this.location === 'reader') this.opts.onShowReaderNotes();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return this.editor.revealAnnotation(annotationId);
   }
 
   async addExcerpt(paperId, text, page, annotation = null, focus = false) {
-    await this.enterReader(paperId, this.currentId);
-    if (!this.currentNote()) await this.createNote({ paperId, primary: true });
+    await this.enterReader(paperId);
+    if (!this.currentNote()) await this.createReaderPrimaryNote();
     const paper = this.paperById(paperId);
     this.opts.onShowReaderNotes();
     this.editor.appendExcerpt(text, paper, page, annotation, focus);
+  }
+
+  async addExcerptAtLine(paperId, text, page, annotation, placement) {
+    await this.enterReader(paperId);
+    if (!this.currentNote()) await this.createReaderPrimaryNote();
+    const paper = this.paperById(paperId);
+    this.opts.onShowReaderNotes();
+    return this.editor.insertExcerptAtLine(text, paper, page, annotation, placement);
+  }
+
+  async _insertDroppedEvidence(placement) {
+    const evidence = this.opts.consumeTextDrag ? this.opts.consumeTextDrag() : null;
+    if (!evidence) return false;
+    await this.addExcerptAtLine(evidence.paperId, evidence.text, evidence.page, evidence.annotation, placement);
+    return true;
   }
 
   flush() { return this.editor.flush(); }

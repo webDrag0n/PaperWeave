@@ -1,3 +1,5 @@
+export const EVIDENCE_DRAG_TYPE = 'application/x-paperweave-evidence';
+
 const LINK_RE = /\[\[([np]_[A-Za-z0-9_-]+)(?:#(?:page=(\d+)|ann=(a_[A-Za-z0-9_-]+)))?(?:\|([^\]\n]*))?\]\]/g;
 
 export function normalizeSearch(value) {
@@ -40,10 +42,11 @@ export function completionContext(text, caret) {
     const start = lineStart + line.length - paper[2].length - 1;
     return { kind: 'paper', query: paper[2], start, end: at };
   }
-  const command = line.match(/(^|\s)\/([^\s/]{0,40})$/);
+  const command = line.match(/\/([^\s/]{0,40})$/);
   if (command) {
-    const start = lineStart + line.length - command[2].length - 1;
-    return { kind: 'command', query: command[2], start, end: at };
+    const start = lineStart + line.length - command[1].length - 1;
+    if (codePosition(source, start)) return null;
+    return { kind: 'command', query: command[1], start, end: at };
   }
   return null;
 }

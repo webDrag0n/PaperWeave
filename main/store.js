@@ -10,7 +10,7 @@ const path = require('path');
 const { reconcileYear } = require('./pubyear');
 
 function noteTitleForPaper(paper) {
-  return String(paper && paper.title || '未命名论文') + ' · 阅读笔记';
+  return '阅读笔记 | ' + String(paper && paper.title || '未命名论文');
 }
 
 function noteId(prefix = 'n_') {
@@ -56,27 +56,7 @@ class Store {
 
   _load() {
     const meta = this._readJson(this.dataFile, null);
-    if (meta && Array.isArray(meta.papers)) {
-      // ---- 旧单库结构迁移（0.7.x 及之前） ----
-      this.papers = meta.papers;
-      this.annotations = meta.annotations && typeof meta.annotations === 'object' ? meta.annotations : {};
-      const lib = { id: 'lib_default', name: 'New Weave', paperIds: this.papers.map(p => p.id), links: Array.isArray(meta.links) ? meta.links : [], createdAt: Date.now() };
-      this.meta = {
-        agentToken: meta.agentToken,
-        agentPort: meta.agentPort,
-        libraries: [{ id: lib.id, name: lib.name, desc: '', pinned: false, createdAt: lib.createdAt }],
-        currentLibraryId: lib.id,
-      };
-      this._libsCache.set(lib.id, lib);
-      this.saveMeta();
-      this.savePapers();
-      this.saveAnnots();
-      this._saveLib(lib);
-      this._reconcileNotes();
-      try { fs.renameSync(this.dataFile, this.dataFile + '.migrated-' + Date.now()); } catch (_) {}
-      return;
-    }
-    // ---- 新结构 ----
+    // ---- 新结构（0.8.0 起；更早的单文件结构不再迁移） ----
     this.meta = meta || {};
     if (!Array.isArray(this.meta.libraries)) this.meta.libraries = [];
     const papersData = this._readJson(this.papersFile, { papers: [] });
@@ -118,6 +98,7 @@ class Store {
       this.saveMeta();
     }
     this._reconcileNotes();
+    this._resetNotesOnce();
   }
 
   _reconcileNotes() {
@@ -174,6 +155,26 @@ class Store {
     }
     if (notesChanged) this.saveNotes();
     if (papersChanged) this.savePapers();
+  }
+
+  // 一次性清空全部历史笔记（含主笔记镜像），清空前备份 notes.json。
+  // 主笔记不再自动创建，改为阅读器笔记页手动点击「为当前论文创建笔记」。
+  _resetNotesOnce() {
+    if (this.meta.notesReset === 1) return;
+    this.meta.notesReset = 1;
+    const hadNotes = this.notes.length > 0;
+    this.notes = [];
+    let papersChanged = false;
+    for (const p of this.papers) {
+      if (p.primaryNoteId) { p.primaryNoteId = null; papersChanged = true; }
+      if (p.notes) { p.notes = ''; papersChanged = true; }
+    }
+    if (hadNotes) {
+      try { fs.copyFileSync(this.notesFile, this.notesFile + '.reset-' + Date.now()); } catch (_) {}
+    }
+    this.saveNotes();
+    if (papersChanged) this.savePapers();
+    this.saveMeta();
   }
 
   /* ---------------- 落盘 ---------------- */

@@ -106,12 +106,16 @@ function inline(source, options = {}, footnotes = new Map()) {
 }
 
 export function inlineMd(s) {
-  let t = escapeHtml(String(s ?? ''));
-  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  const tokens = [];
+  const stash = html => `\u0001${tokens.push(html) - 1}\u0002`;
+  let t = String(s ?? '');
+  t = t.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
+  t = t.replace(/\$\$([^$\n]+)\$\$|\$([^$\n]+?)\$/g, (_, display, math) => stash(renderMath(display || math, false)));
+  t = escapeHtml(t);
   t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   t = t.replace(/\*([^*]+)\*/g, '<em>$1</em>');
   t = t.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  return t;
+  return t.replace(/\u0001(\d+)\u0002/g, (_, index) => tokens[Number(index)] || '');
 }
 
 export function parseInlineMd(text) {
@@ -162,6 +166,81 @@ function htmlBlockEnd(lines, start) {
   return lines.length - 1;
 }
 
+const CODE_SCRIPT = {
+  line: ['//'], block: true, quotes: true, backtick: true,
+  keywords: 'async|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|from|function|get|if|implements|import|in|instanceof|interface|let|new|of|private|protected|public|return|set|static|super|switch|this|throw|try|type|typeof|var|void|while|with|yield',
+  literals: 'true|false|null|undefined|NaN|Infinity',
+};
+const CODE_C_FAMILY = {
+  line: ['//'], block: true, quotes: true,
+  keywords: 'auto|bool|break|case|catch|char|class|const|constexpr|continue|default|delete|do|double|else|enum|explicit|export|extern|final|float|for|friend|goto|if|inline|int|interface|long|namespace|new|nullptr|operator|override|private|protected|public|register|return|short|signed|sizeof|static|struct|switch|template|this|throw|try|typedef|typename|union|unsigned|using|virtual|void|volatile|while',
+  literals: 'true|false|null',
+};
+const CODE_RULES = {
+  javascript: CODE_SCRIPT,
+  typescript: { ...CODE_SCRIPT, keywords: CODE_SCRIPT.keywords + '|any|boolean|declare|enum|namespace|never|number|object|readonly|string|unknown' },
+  json: { quotes: true, property: true, literals: 'true|false|null' },
+  python: { line: ['#'], quotes: true, keywords: 'and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield', literals: 'True|False|None' },
+  html: { html: true, quotes: true },
+  css: { block: true, quotes: true, property: true, at: true },
+  bash: { line: ['#'], quotes: true, variable: true, keywords: 'alias|cd|declare|do|done|echo|elif|else|esac|eval|exec|exit|export|fi|for|function|if|in|local|printf|read|readonly|return|set|shift|source|then|trap|unset|until|while' },
+  latex: { line: ['%'], command: true },
+  markdown: { quotes: true, keywords: 'http|https' },
+  c: CODE_C_FAMILY,
+  cpp: CODE_C_FAMILY,
+  csharp: { ...CODE_C_FAMILY, keywords: CODE_C_FAMILY.keywords + '|async|await|decimal|delegate|dynamic|event|get|internal|is|lock|object|record|sealed|set|string|uint|ulong|var|value' },
+  java: CODE_C_FAMILY,
+  sql: { quotes: true, ci: true, keywords: 'alter|and|as|asc|begin|between|by|case|create|delete|desc|distinct|drop|else|end|exists|from|group|having|in|index|inner|insert|into|is|join|left|like|limit|not|null|on|or|order|outer|right|select|set|table|then|union|update|values|when|where' },
+  yaml: { line: ['#'], quotes: true, property: true, literals: 'true|false|null' },
+};
+const CODE_ALIASES = { js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', sh: 'bash', shell: 'bash', zsh: 'bash', md: 'markdown', yml: 'yaml', tex: 'latex', xml: 'html', 'c++': 'cpp', 'c#': 'csharp', cs: 'csharp' };
+const CODE_LABELS = { javascript: 'JavaScript', typescript: 'TypeScript', json: 'JSON', python: 'Python', html: 'HTML', css: 'CSS', bash: 'Shell', latex: 'LaTeX', markdown: 'Markdown', c: 'C', cpp: 'C++', csharp: 'C#', java: 'Java', sql: 'SQL', yaml: 'YAML' };
+
+function regexText(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+export function highlightCode(source, language) {
+  const canonical = CODE_ALIASES[language] || language;
+  const rule = CODE_RULES[canonical];
+  if (!rule) return escapeHtml(source);
+  const patterns = [];
+  const add = (type, pattern) => patterns.push({ type, pattern });
+  if (rule.block) add('comment', '/\\*[\\s\\S]*?\\*/');
+  if (rule.html) {
+    add('comment', '<!--[\\s\\S]*?-->');
+    add('tag', '</?[A-Za-z][^>\\n]*>');
+  }
+  if (rule.property) add('property', '\\b[A-Za-z_][\\w-]*(?=\\s*:)');
+  if (rule.quotes) add('string', '"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'');
+  if (rule.backtick) add('string', '`(?:\\\\.|[^`\\\\])*`');
+  for (const marker of rule.line || []) add('comment', `${regexText(marker)}[^\\n]*`);
+  if (rule.command) add('keyword', '\\\\[A-Za-z]+');
+  if (rule.variable) add('variable', '\\$[A-Za-z_][\\w]*');
+  if (rule.at) add('keyword', '@[A-Za-z-]+');
+  if (rule.keywords) add('keyword', `\\b(?:${rule.keywords})\\b`);
+  if (rule.literals) add('literal', `\\b(?:${rule.literals})\\b`);
+  add('number', '\\b\\d+(?:\\.\\d+)?\\b');
+  if (!patterns.length) return escapeHtml(source);
+  const regex = new RegExp(patterns.map(item => `(${item.pattern})`).join('|'), rule.ci ? 'gi' : 'g');
+  let out = '';
+  let last = 0;
+  for (const match of source.matchAll(regex)) {
+    const group = match.slice(1).findIndex(value => value !== undefined);
+    if (group < 0) continue;
+    out += escapeHtml(source.slice(last, match.index));
+    out += `<span class="code-token-${patterns[group].type}">${escapeHtml(match[0])}</span>`;
+    last = match.index + match[0].length;
+  }
+  return out + escapeHtml(source.slice(last));
+}
+
+export function renderCodeBlock(raw, language, { editable = false } = {}) {
+  const canonical = CODE_ALIASES[language] || language;
+  const label = CODE_LABELS[canonical] || (language || 'Text');
+  const lines = String(raw ?? '').split('\n');
+  const content = lines.map((line, index) => `<span class="md-code-line"><span class="md-code-line-no" aria-hidden="true">${index + 1}</span><code class="md-code-line-content${canonical ? ` language-${escapeHtml(canonical)}` : ''}"${editable ? ' contenteditable="true" spellcheck="false"' : ''}>${highlightCode(line, canonical) || '<br>'}</code></span>`).join('\n');
+  return `<div class="md-code-head"><span class="md-code-language">${escapeHtml(label)}</span><span class="md-code-copy" role="button" tabindex="0" data-code-copy data-i18n-title="复制代码" title="复制代码" aria-label="复制代码"><i class="ri-file-copy-line remix-icon" aria-hidden="true"></i></span></div><pre class="md-code-pre">${content}</pre>`;
+}
+
 export function renderMarkdown(src, options = {}) {
   const lines = String(src ?? '').split('\n');
   const footnotes = options.footnotes || new Map();
@@ -183,7 +262,7 @@ export function renderMarkdown(src, options = {}) {
     }
     if (/^\s*```/.test(line)) {
       const start = i;
-      const language = line.trim().slice(3).trim().toLowerCase();
+      const language = line.trim().slice(3).trim().toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9_+#-]/g, '');
       const buf = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
@@ -191,11 +270,12 @@ export function renderMarkdown(src, options = {}) {
       if (i < lines.length) i++;
       const raw = buf.join('\n');
       if (language === 'mermaid') {
-        out.push(block('div', `<pre class="md-mermaid-source">${escapeHtml(raw)}</pre><div class="md-mermaid-output"></div>`, start, end, ' class="md-mermaid" data-mermaid-state="pending"'));
+        const width = line.trim().slice(3).trim().split(/\s+/).slice(1).find(token => /^(?:[1-9]|[1-9]\d|100)%$/.test(token)) || '';
+        out.push(block('div', `<pre class="md-mermaid-source">${escapeHtml(raw)}</pre><div class="md-mermaid-output"></div>`, start, end, ` class="md-mermaid" data-mermaid-state="pending"${width ? ` data-note-width="${width}"` : ''}`));
       } else if (['math', 'latex', 'tex'].includes(language)) {
         out.push(block('div', renderMath(raw, true), start, end, ' class="md-math md-math-block"'));
       } else {
-        out.push(block('pre', `<code${language ? ` class="language-${escapeHtml(language)}"` : ''}>${escapeHtml(raw)}</code>`, start, end));
+        out.push(block('div', renderCodeBlock(raw, language), start, end, ' class="md-code-block"'));
       }
       continue;
     }
@@ -287,8 +367,53 @@ export function renderMarkdown(src, options = {}) {
 let mermaidPromise = null;
 let mermaidSequence = 0;
 
+export function applyMediaSizes(container) {
+  for (const image of container.querySelectorAll('.markdown img')) {
+    const match = (image.getAttribute('title') || '').match(/^(?:width=)?(\d{1,3})%$/);
+    if (match) image.style.width = Math.max(1, Math.min(100, Number(match[1]))) + '%';
+  }
+  const diagrams = container.matches('.md-mermaid') ? [container] : [...container.querySelectorAll('.md-mermaid')];
+  for (const diagram of diagrams) {
+    const width = Math.max(1, Math.min(100, parseInt(diagram.dataset.noteWidth, 10) || 100));
+    const output = diagram.querySelector('.md-mermaid-output');
+    if (!output) continue;
+    output.style.width = diagram.dataset.noteWidth ? width + '%' : '';
+    const svg = output.querySelector('svg');
+    if (svg && diagram.dataset.noteWidth) {
+      svg.style.width = '100%';
+      svg.style.maxWidth = '100%';
+      svg.style.height = 'auto';
+    }
+  }
+}
+
 export async function hydrateMarkdown(container) {
   if (!container || typeof document === 'undefined') return;
+  applyMediaSizes(container);
+  for (const button of container.querySelectorAll('[data-code-copy]')) {
+    if (button.dataset.codeBound) continue;
+    button.dataset.codeBound = '1';
+    const copy = async () => {
+      const block = button.closest('.md-code-block');
+      if (!block) return;
+      const text = [...block.querySelectorAll('.md-code-line-content')].map(line => line.textContent).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        button.classList.add('copied');
+        button.innerHTML = '<i class="ri-check-line remix-icon" aria-hidden="true"></i>';
+        setTimeout(() => {
+          button.classList.remove('copied');
+          button.innerHTML = '<i class="ri-file-copy-line remix-icon" aria-hidden="true"></i>';
+        }, 1500);
+      } catch (_) {}
+    };
+    button.addEventListener('click', copy);
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      copy();
+    });
+  }
   const diagrams = [...container.querySelectorAll('.md-mermaid[data-mermaid-state="pending"]')];
   if (!diagrams.length) return;
   if (!mermaidPromise) {
@@ -316,6 +441,7 @@ export async function hydrateMarkdown(container) {
       if (!element.isConnected) continue;
       output.innerHTML = sanitizeSvg(result.svg);
       element.dataset.mermaidState = 'done';
+      applyMediaSizes(element);
     } catch (error) {
       if (!element.isConnected) continue;
       element.dataset.mermaidState = 'error';

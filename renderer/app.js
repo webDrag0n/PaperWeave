@@ -11,10 +11,13 @@ import { t, tf, applyI18n, getLang, setLangStorage } from './i18n.js';
 import { NotesWorkspace } from './notes.js';
 import { icon } from './icons.js';
 import { confirmDialog } from './confirm.js';
+import { initSelectMenus } from './select-menu.js';
+import { bindPanelResizer } from './panel-resizer.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 document.body.classList.add(isWeb ? 'web-preview' : 'desktop');
+initSelectMenus();
 
 function loadGraphFilters() {
   try {
@@ -58,7 +61,9 @@ const notesWorkspace = new NotesWorkspace({
   t, tf, toast,
   draftScope: isWeb ? 'web' : 'desktop',
   getLibraries: () => state.libraries,
+  getCurrentLibraryId: () => state.libraryScope === 'current' ? state.currentLibraryId : '',
   getAnnotations: () => state.annots,
+  consumeTextDrag: () => viewer ? viewer.consumeTextDrag() : null,
   onShowNotes: () => { showView('notes'); },
   onShowReaderNotes: () => switchTab('notes'),
   onOpenPaper: (id, options) => openReader(id, { ...options, from: 'notes' }),
@@ -116,8 +121,20 @@ function currentLibrary() {
   return state.libraries.find(l => l.id === state.currentLibraryId) || state.libraries[0] || null;
 }
 
+const libSidebarResizer = bindPanelResizer({
+  handle: $('#libSidebarResizer'),
+  target: $('#libSidebar'),
+  cssVariable: '--lib-sidebar-width',
+  storageKey: 'pg-lib-sidebar-width',
+  defaultWidth: 264,
+  availableWidth: () => ($('.library-layout').clientWidth || window.innerWidth) - 320,
+  label: t('调整论文库列表宽度'),
+  title: t('拖动调整宽度，双击恢复默认宽度'),
+});
+
 function setLibSidebarCollapsed(collapsed) {
   $('#libSidebar').classList.toggle('collapsed', collapsed);
+  if (!collapsed) libSidebarResizer.refresh();
   localStorage.setItem('pg-lib-collapsed', collapsed ? '1' : '0');
 }
 
@@ -1184,8 +1201,6 @@ async function openReader(paperId, options = {}) {
   if (!paper) { toast(t('论文不存在'), true); return; }
   if (citationPopup) citationPopup.hide();
   $('#highlightMenu').classList.add('hidden');
-  $('#readerView').classList.remove('note-focus');
-  $('#readerNoteFocus').textContent = t('笔记专注');
   state.readerPaperId = paperId;
   state.readerReturn = options.from === 'notes' ? { view: 'notes', noteId: options.noteId || null } : { view: 'library' };
   showView('reader');
@@ -1195,7 +1210,11 @@ async function openReader(paperId, options = {}) {
 
   if (viewer && viewer.doc && viewer.paperId === paperId) {
     state.annots = viewer.annotations;
-    await notesWorkspace.enterReader(paperId, options.noteId);
+    if (!abstractEditing) {
+      $('#metaAbstract').value = paper.abstract || '';
+      renderAbstractView();
+    }
+    await notesWorkspace.enterReader(paperId);
     switchTab('notes', true);
     if (options.annotationId) {
       const annotation = viewer.annotations.find(item => item.id === options.annotationId);
@@ -1257,9 +1276,10 @@ async function openReader(paperId, options = {}) {
   }
   await refreshCitationIndex();
   updateZoomLabel();
+  setAbstractEditing(false);
   fillMetaForm(paper);
   renderAnnotList();
-  await notesWorkspace.enterReader(paperId, options.noteId);
+  await notesWorkspace.enterReader(paperId);
   renderRefLists();
   renderOutline();
   renderUnresolvedRefs(null);
@@ -1291,6 +1311,7 @@ function applyPanelWidth(width, persist = false) {
   const bodyWidth = $('#readerBody').clientWidth || window.innerWidth;
   const value = Math.round(Math.max(280, Math.min(Number(width) || 420, Math.max(280, bodyWidth - 280))));
   $('#readerPanel').style.flexBasis = value + 'px';
+  resizeAbstractEditor();
   if (persist) localStorage.setItem('pg-reader-panel-width', String(value));
 }
 
@@ -1402,6 +1423,64 @@ async function gotoSearchResult(i) {
 }
 
 /* ---- 信息面板 ---- */
+let abstractEditing = false;
+let abstractCancel = false;
+
+function renderAbstractView() {
+  const view = $('#metaAbstractView');
+  const source = $('#metaAbstract').value;
+  const text = source.trim();
+  view.classList.toggle('empty', !text);
+  view.innerHTML = text
+    ? source.split(/\r?\n/).map(line => line ? `<p>${inlineMd(line)}</p>` : '<p><br></p>').join('')
+    : `<span class="meta-abstract-hint">${t('点击添加摘要')}</span>`;
+  hydrateMarkdown(view).catch(() => {});
+}
+
+function resizeAbstractEditor() {
+  const ta = $('#metaAbstract');
+  ta.style.height = 'auto';
+  // 同宽文本镜像按实际换行计算高度，避免 textarea 行盒舍入造成切换跳动。
+  const mirror = document.createElement('div');
+  mirror.className = 'markdown meta-abstract-view';
+  Object.assign(mirror.style, {
+    position: 'fixed', left: '-10000px', top: '0', visibility: 'hidden', pointerEvents: 'none',
+    width: ta.getBoundingClientRect().width + 'px', height: 'auto', overflow: 'hidden',
+  });
+  mirror.textContent = ta.value + '\u200b';
+  ta.parentElement.appendChild(mirror);
+  const height = mirror.getBoundingClientRect().height;
+  mirror.remove();
+  ta.style.height = height + 'px';
+}
+
+function setAbstractEditing(on) {
+  abstractEditing = on;
+  $('#metaAbstractView').classList.toggle('hidden', on);
+  $('#metaAbstract').classList.toggle('hidden', !on);
+  if (on) {
+    const ta = $('#metaAbstract');
+    resizeAbstractEditor();
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+}
+
+async function commitAbstractEdit(cancel = false) {
+  if (!abstractEditing) return;
+  const ta = $('#metaAbstract');
+  const paper = paperById(state.readerPaperId);
+  if (cancel && paper) ta.value = paper.abstract || '';
+  setAbstractEditing(false);
+  renderAbstractView();
+  const next = ta.value.trim();
+  if (!cancel && paper && next !== (paper.abstract || '')) {
+    await bridge.updatePaper(paper.id, { abstract: next });
+    await refreshData();
+    toast(t('已保存摘要'));
+  }
+}
+
 function fillMetaForm(p) {
   $('#metaTitle').value = p.title || '';
   $('#metaAuthors').value = (p.authors || []).join(', ');
@@ -1409,7 +1488,10 @@ function fillMetaForm(p) {
   $('#metaVenue').value = p.venue || '';
   $('#metaDoi').value = p.doi || '';
   $('#metaTags').value = (p.tags || []).join(', ');
-  $('#metaAbstract').value = p.abstract || '';
+  if (!abstractEditing) {
+    $('#metaAbstract').value = p.abstract || '';
+    renderAbstractView();
+  }
 }
 
 async function saveMeta() {
@@ -2522,6 +2604,11 @@ function bindEvents() {
     else if (e.key === 'ArrowUp' && searchState.results.length) { e.preventDefault(); await gotoSearchResult(Math.max(0, searchState.index - 1)); }
   });
 
+  $('#pdfScroll').addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    if (notesWorkspace.location === 'reader' && notesWorkspace.editor.active) notesWorkspace.editor._commitActive();
+    $('#pdfScroll').focus({ preventScroll: true });
+  });
   // 阅读器：滚动进度 + 当前页码联动 + 记忆阅读位置
   let progRaf = null;
   let lastPageTimer = null;
@@ -2669,15 +2756,24 @@ function bindEvents() {
     const delta = event.key === 'ArrowLeft' ? 24 : -24;
     applyPanelWidth(parseInt($('#readerPanel').style.flexBasis, 10) + delta, true);
   });
-  $('#readerNoteFocus').addEventListener('click', () => {
-    const focused = $('#readerView').classList.toggle('note-focus');
-    if (focused) applyPanelCollapsed(false, true);
-    $('#readerNoteFocus').textContent = t(focused ? '返回双栏' : '笔记专注');
-    if (!focused && viewer && viewer.doc) viewer.fitWidth().then(updateZoomLabel);
-  });
 
   // 信息
   $('#btnSaveMeta').addEventListener('click', saveMeta);
+  $('#metaAbstractView').addEventListener('click', () => setAbstractEditing(true));
+  $('#metaAbstractView').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAbstractEditing(true); }
+  });
+  $('#metaAbstract').addEventListener('input', resizeAbstractEditor);
+  window.addEventListener('resize', resizeAbstractEditor);
+  $('#metaAbstract').addEventListener('blur', () => {
+    const cancel = abstractCancel;
+    abstractCancel = false;
+    commitAbstractEdit(cancel);
+  });
+  $('#metaAbstract').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); abstractCancel = true; e.target.blur(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.blur(); }
+  });
   $('#btnDeletePaper').addEventListener('click', deleteCurrentPaper);
   $('#btnOpenFolder').addEventListener('click', () => bridge.openPaperFolder(state.readerPaperId));
 
@@ -2769,8 +2865,8 @@ function bindEvents() {
       switchTab('search');
       setTimeout(() => { $('#sideSearchInput').focus(); $('#sideSearchInput').select(); }, 60);
     }
-    // 翻页与滚动（输入框聚焦时不拦截）
-    if (state.view === 'reader' && !e.ctrlKey && !e.metaKey && !e.target.closest('input, textarea, select')) {
+    // 翻页与滚动（输入框或笔记编辑区内不拦截）
+    if (state.view === 'reader' && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.target.closest('input, textarea, select, [contenteditable="true"], #readerNoteEditorMount')) {
       const el = $('#pdfScroll');
       if (e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); el.scrollBy({ top: el.clientHeight * 0.9, behavior: 'smooth' }); }
       else if (e.key === 'PageUp') { e.preventDefault(); el.scrollBy({ top: -el.clientHeight * 0.9, behavior: 'smooth' }); }

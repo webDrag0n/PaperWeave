@@ -61,7 +61,7 @@ PaperWeave 没有引入测试框架。每个套件都是 `tools/` 下可以直�
 
 ### `selftest`
 
-`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、渲染 PDF 重新打开与像素检查、全局笔记补全／Live Preview／关联／反链／冲突／恢复、宽度重绘期间页码跳转、页码与证据 ID 双向回跳、双栏调整、KaTeX 定位／Mermaid SVG 与节点文字／安全 HTML 及危险 CSS 拒绝、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
+`tools/selftest.js` 以 `PAPERWEAVE_SELFTEST=1` 启动应用，页面带 `?selftest=1` 参数加载，`renderer/app.js` 随即动态导入 `renderer/selftest.js` 并执行。用例直接操作真实 DOM 与 `bridge`，覆盖导入、元数据提取、阅读器、批注与高亮背景、渲染 PDF 重新打开与像素检查、全局笔记补全／Live Preview／关联／反链／冲突／恢复、代码块上下导航与当前行高亮、摘要切换几何一致性、笔记与 PDF 键盘焦点、图片与 Mermaid 尺寸持久化、PDF 选文拖拽落点与黄色高亮引用、宽度重绘期间页码跳转、页码与证据 ID 双向回跳、双栏调整、KaTeX 定位／Mermaid SVG 与节点文字／安全 HTML 及危险 CSS 拒绝、图谱、时间线全部路径、跨视图进度恢复、下载失败重试、全部已下载、存储设置、多论文库、i18n 等路径。
 
 需要了解的行为：
 

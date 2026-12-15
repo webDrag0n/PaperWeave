@@ -189,7 +189,7 @@ curl http://127.0.0.1:24680/api/ping
   "abstract": "...",
   "tags": ["transformer"],
   "notes": "# 主笔记 Markdown（兼容镜像）",
-  "primaryNoteId": "n_m3k9x2abcd",       // 主笔记 id；未设置时为空
+  "primaryNoteId": "n_m3k9x2abcd",       // 主笔记 id；未设置时为空（GUI 中手动创建）
   "pageCount": 15,
   "file": "3f8a9c2b1d4e5f60.pdf",       // 库内文件名
   "hash": "3f8a9c2b...",                // 内容 SHA-1（用于去重）
@@ -229,7 +229,7 @@ curl http://127.0.0.1:24680/api/ping
 }
 ```
 
-`notes.json` 是正文权威来源；`Paper.notes` 始终是 `primaryNoteId` 所指主笔记的兼容镜像。旧论文接口读写 `notes` 会自动创建或更新主笔记。关联已有笔记不会自动成为主笔记，需显式 `primary=1`。解除关联只移除 `paperIds`，不删除正文、论文、批注或引用边。
+`notes.json` 是正文权威来源；`Paper.notes` 始终是 `primaryNoteId` 所指主笔记的兼容镜像。2.0.0 重建版启动时一次性清空全部历史笔记（数据目录保留 `notes.json.reset-*` 备份），此后主笔记不再自动创建，由用户在阅读器笔记页手动创建或经笔记接口显式建立。旧论文接口读写 `notes` 会自动创建或更新主笔记。关联已有笔记不会自动成为主笔记，需显式 `primary=1`。解除关联只移除 `paperIds`，不删除正文、论文、批注或引用边。
 
 笔记内链支持 `#page=<页码>` 与 `#ann=<annotationId>` 两种论文定位方式。后者用于界面中的高亮 ↔ 证据块双向定位；正文同时保留原文快照，批注被删除后内容仍可读取。新增链接不改变 HTTP/MCP 数据字段或 API 版本。
 

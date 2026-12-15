@@ -15,7 +15,11 @@ const { pathToFileURL } = require('node:url');
   assert.equal(core.completionContext(codeInput, 12), null);
   assert.equal(core.completionContext('`/code`', 7), null);
   assert.deepEqual(core.completionContext('/todo', 5), { kind: 'command', query: 'todo', start: 0, end: 5 });
-  console.log('PASS 补全触发与代码／邮箱排除');
+  const inlineCommand = '段中/todo';
+  assert.deepEqual(core.completionContext(inlineCommand, inlineCommand.length), { kind: 'command', query: 'todo', start: 2, end: inlineCommand.length });
+  const attachedCommand = 'prefix/bold';
+  assert.deepEqual(core.completionContext(attachedCommand, attachedCommand.length), { kind: 'command', query: 'bold', start: 6, end: attachedCommand.length });
+  console.log('PASS 补全在段中触发并排除代码／邮箱');
 
   const source = '见 [[n_alpha|旧别名]]、[[p_paper#page=3|论文]] 与 [[p_paper#ann=a_evidence|第 3 页证据]]。\n`[[n_code]]`\n```\n[[n_fence]]\n```';
   assert.deepEqual(core.extractInternalLinks(source), [
@@ -70,4 +74,11 @@ const { pathToFileURL } = require('node:url');
   assert.ok(!rawHtml.includes('<details>') && !rawHtml.includes('<script>'));
   assert.ok(rawHtml.includes('&lt;details&gt;') && rawHtml.includes('&lt;script&gt;'));
   console.log('PASS 表格、KaTeX、Mermaid 占位与无 DOM 原始 HTML 安全降级');
+
+  const codePreview = renderMarkdown('行内 `x < 1`\n\n```javascript\n// 示例\nconst answer = 42;\nconsole.log(answer);\n```');
+  assert.ok(codePreview.includes('md-code-language') && codePreview.includes('JavaScript'));
+  assert.ok(codePreview.includes('md-code-copy') && codePreview.includes('md-code-line-no'));
+  assert.ok(codePreview.includes('code-token-comment') && codePreview.includes('code-token-keyword') && codePreview.includes('code-token-number'));
+  assert.ok(codePreview.includes('x &lt; 1'));
+  console.log('PASS 行内代码与代码块行号、语言、复制入口及 JavaScript 高亮');
 })().catch(err => { console.error(err); process.exit(1); });

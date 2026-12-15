@@ -28,12 +28,17 @@ const path = require('node:path');
   source += '\nexport { webBridge };\n';
   const { webBridge } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
+  assert.equal((await webBridge.listNotes()).length, 0, '历史笔记被一次性清空');
+  assert.equal((await webBridge.getPaper('p_a')).primaryNoteId, null);
+  assert.equal((await webBridge.getPaper('p_a')).notes, '');
+  assert.ok(store.has('paperweave_data_v1_notesreset_backup'), '清空前保留备份');
+  await webBridge.updatePaper('p_a', { notes: '# 网页更新' });
   const legacy = (await webBridge.listNotes({ paperId: 'p_a' }))[0];
-  assert.ok(legacy && legacy.content === '# 网页旧笔记');
+  assert.ok(legacy && legacy.content === '# 网页更新');
   assert.equal((await webBridge.getPaper('p_a')).primaryNoteId, legacy.id);
-  await webBridge.updateNote(legacy.id, { content: '# 网页更新', revision: legacy.revision });
-  assert.equal((await webBridge.getPaper('p_a')).notes, '# 网页更新');
-  console.log('PASS webBridge 旧笔记迁移与主笔记同步');
+  await webBridge.updateNote(legacy.id, { content: '# 网页更新 v2', revision: legacy.revision });
+  assert.equal((await webBridge.getPaper('p_a')).notes, '# 网页更新 v2');
+  console.log('PASS webBridge 历史笔记清空、备份与主笔记重建');
 
   const shared = await webBridge.createNote({ title: '网页共享', content: '草稿', paperIds: ['p_a'] });
   await webBridge.linkNote(shared.id, 'p_b', true);

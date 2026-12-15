@@ -55,6 +55,8 @@ export async function runSelftest(ctx) {
     check('顶栏不再显示库级批量导入', !document.querySelector('.top-actions').contains(document.querySelector('#btnBulkMode')) && !document.querySelector('.top-actions').contains(document.querySelector('#btnImport')));
     check('顶栏不显示插件按钮', !document.querySelector('#btnExt'));
     check('语言按钮保留文字且图谱入口使用 Remix Icon', document.querySelector('#btnLang').textContent.trim().length > 0 && !!document.querySelector('#btnGraphFromLib .remix-icon'));
+    check('笔记库位于导入与关系图之间并带笔记图标', document.querySelector('#btnImport').nextElementSibling?.id === 'btnNotes' && document.querySelector('#btnNotes').nextElementSibling?.id === 'btnGraphFromLib' && !!document.querySelector('#btnNotes .ri-sticky-note-line') && !document.querySelector('.top-actions').contains(document.querySelector('#btnNotes')));
+    check('关系图入口使用多节点关系图标', !!document.querySelector('#btnGraphFromLib .ri-mind-map') && !!document.querySelector('#btnGraphFromReader .ri-mind-map'));
     const brandLogo = document.querySelector('.brand-logo');
     check('窗口与品牌使用 PaperWeaveIcon.png', brandLogo.getAttribute('src').includes('PaperWeaveIcon.png') && brandLogo.complete && brandLogo.naturalWidth > 0);
     check('自定义窗口控制区包含最小化最大化与关闭', !!document.querySelector('#windowControls #btnWindowMinimize') && !!document.querySelector('#windowControls #btnWindowMaximize') && !!document.querySelector('#windowControls #btnWindowClose'));
@@ -71,9 +73,11 @@ export async function runSelftest(ctx) {
     }
     const previousTheme = document.documentElement.dataset.theme || 'dark';
     document.documentElement.dataset.theme = 'light';
-    await sleep(250);
+    // 后台窗口可能暂停 CSS 过渡，先推进到终态再检查最终配色
+    document.body.getAnimations().forEach(animation => animation.finish());
+    await waitFor(() => getComputedStyle(document.body).backgroundColor === 'rgb(255, 255, 255)', 2000);
     check('亮色模式以纯白为主背景', ['body', '#topbar', '#libraryMain'].every(selector => getComputedStyle(document.querySelector(selector)).backgroundColor === 'rgb(255, 255, 255)'),
-      ['body', '#topbar', '#libraryMain'].map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor).join(' | '));
+      ['body', '#topbar', '#libraryMain'].map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor).join(' | ') + ' | theme=' + document.documentElement.dataset.theme + ' surface=' + getComputedStyle(document.body).getPropertyValue('--material-surface'));
     document.documentElement.dataset.theme = previousTheme;
     document.querySelector('#btnSettings').click();
     await sleep(100);
@@ -81,10 +85,12 @@ export async function runSelftest(ctx) {
     check('存储设置显示当前 PDF 与数据目录', !document.querySelector('#settingsModal').classList.contains('hidden') && document.querySelector('#settingsLibraryDir').textContent === settingsInfo.libraryDir && document.querySelector('#settingsDataDir').textContent === settingsInfo.dataDir);
     document.querySelector('#settingsClose').click();
     check('存储设置弹窗关闭', document.querySelector('#settingsModal').classList.contains('hidden'));
-    check('Material You 下拉菜单统一胶囊尺寸、焦点与自定义箭头', [...document.querySelectorAll('select, #graphAuthorSummary')].every(el => {
+    const materialSelects = [...document.querySelectorAll('select, #graphAuthorSummary')].filter(el => !el.closest('.graph-filter'));
+    check('Material You 下拉菜单统一胶囊尺寸、焦点与自定义箭头', materialSelects.every(el => {
       const style = getComputedStyle(el);
       return parseFloat(style.borderTopLeftRadius) >= 20 && parseFloat(style.minHeight) >= 40 && parseFloat(style.paddingLeft) >= 16 && style.appearance === 'none' && style.backgroundImage.includes('data:image/svg+xml');
-    }), `count=${document.querySelectorAll('select, #graphAuthorSummary').length}`);
+    }), `count=${materialSelects.length}`);
+    check('所有原生下拉均接入统一选项弹出层', materialSelects.filter(el => el.tagName === 'SELECT').every(el => el.closest('.pw-select')?.querySelector('.pw-select-trigger')));
     const materialRootStyle = getComputedStyle(document.documentElement);
     check('Material You 设计令牌与组件表面统一应用',
       materialRootStyle.getPropertyValue('--material-primary').trim().toUpperCase() === '#D0BCFF' &&
@@ -92,6 +98,17 @@ export async function runSelftest(ctx) {
       getComputedStyle(document.querySelector('#btnImport')).borderTopLeftRadius === '999px' &&
       ['#topbar', '#libSidebar', '.card'].every(selector => getComputedStyle(document.querySelector(selector)).backdropFilter === 'none'),
       ['#topbar', '#libSidebar', '.card'].map(selector => getComputedStyle(document.querySelector(selector)).backdropFilter).join(' | '));
+    const libraryResizer = document.querySelector('#libSidebarResizer');
+    const libraryListWidth = () => Math.round(parseFloat(getComputedStyle(document.querySelector('#libSidebar .libside-body')).width));
+    const libraryWidthBefore = libraryListWidth();
+    libraryResizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const libraryWidthAfter = libraryListWidth();
+    check('论文库列表边缘支持调整宽度并保存', libraryWidthAfter > libraryWidthBefore && Number(localStorage.getItem('pg-lib-sidebar-width')) === libraryWidthAfter,
+      JSON.stringify({ before: libraryWidthBefore, after: libraryWidthAfter, saved: localStorage.getItem('pg-lib-sidebar-width') }));
+    document.querySelector('#btnLibCollapse').click();
+    document.querySelector('#btnLibToggle').click();
+    check('论文库列表展开后保持调整宽度', libraryListWidth() === libraryWidthAfter && getComputedStyle(libraryResizer).display !== 'none');
+    libraryResizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
     await takeReadmeShot('01-library');
 
     // ---------- 2. 元数据提取 ----------
@@ -139,6 +156,11 @@ export async function runSelftest(ctx) {
     const viewer = window.__pg.viewer;
     check('PDF 阅读器打开', viewer && viewer.pages.length === 3);
     check('阅读工具全部位于左侧栏', !!document.querySelector('#outlineRail .reader-controls') && !document.querySelector('#readerHeader .reader-controls'));
+    check('阅读器目录下关系图按钮带文字标注', document.querySelector('#btnGraphFromReader .rail-label')?.textContent === '关系图' && document.querySelector('#btnOutline').nextElementSibling?.classList.contains('reader-controls'));
+    const outlineButtonStyle = getComputedStyle(document.querySelector('#btnOutline'));
+    const graphButtonStyle = getComputedStyle(document.querySelector('#btnGraphFromReader'));
+    check('关系图按钮与目录按钮计算样式一致', ['width', 'minHeight', 'backgroundColor', 'borderTopLeftRadius', 'color'].every(key => graphButtonStyle[key] === outlineButtonStyle[key]),
+      JSON.stringify({ outline: [outlineButtonStyle.width, outlineButtonStyle.minHeight, outlineButtonStyle.backgroundColor, outlineButtonStyle.borderTopLeftRadius], graph: [graphButtonStyle.width, graphButtonStyle.minHeight, graphButtonStyle.backgroundColor, graphButtonStyle.borderTopLeftRadius] }));
     check('左侧阅读工具按纵向排列', getComputedStyle(document.querySelector('#outlineRail .reader-controls')).flexDirection === 'column');
     check('打开论文时加载正文引用索引', viewer && viewer.citationEntries.length > 0, 'entries=' + (viewer ? viewer.citationEntries.length : 0));
     await sleep(1200);
@@ -477,6 +499,7 @@ export async function runSelftest(ctx) {
       pdfScroll.scrollLeft = pdfScroll.scrollWidth;
       const rightEdge = zoomPage.wrap.getBoundingClientRect().right - pdfScroll.getBoundingClientRect().right;
       check('放大后可平移到论文右边缘', rightEdge <= 2, 'right=' + rightEdge.toFixed(1));
+      await waitFor(() => zoomPage.noteRail && zoomPage.noteRail.querySelector('.pdf-margin-note'), 5000);
       const noteRight = zoomPage.noteRail.querySelector('.pdf-margin-note').getBoundingClientRect().right - pdfScroll.getBoundingClientRect().right;
       check('放大后仍可滚动查看页边批注', noteRight <= 2, 'noteRight=' + noteRight.toFixed(1));
       document.querySelector('#btnFitWidth').click();
@@ -612,6 +635,10 @@ export async function runSelftest(ctx) {
       const abstractDetails = popupRoot.querySelector('details.citation-abstract');
       abstractDetails.querySelector('summary').click();
       check('库内论文摘要可展开', abstractDetails.open === true);
+      const mdTitleEntry = { id: 'ref_md', order: 4, number: 4, title: '**Bold** Title', kind: 'library', paper: { ...attention, title: '**Bold** Title' }, external: null, raw: '' };
+      popup.show([mdTitleEntry], { clientX: 500, clientY: 300 });
+      check('引用浮窗标题渲染 Markdown', popupRoot.querySelector('.citation-title strong')?.textContent === 'Bold', popupRoot.querySelector('.citation-title')?.innerHTML.slice(0, 60));
+      popup.show(hoverFixtures, { clientX: 500, clientY: 300 });
       popupRoot.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
       popup.scheduleHide();
       await sleep(220);
@@ -677,7 +704,10 @@ export async function runSelftest(ctx) {
     viewer._renderAnnotations();
     const saved2 = await bridge.listAnnotations(attention.id);
     check('便利贴保存成功', saved2.some(a => a.id === 'a_test_sticky' && a.comment.includes('借鉴')));
-    // 便利贴在第 2 页，该页已在上一步滚动懒渲染
+    const stickyPdfPage = viewer.pages[1];
+    if (stickyPdfPage.renderTask) await stickyPdfPage.renderTask.promise.catch(() => {});
+    if (!stickyPdfPage.rendered) await viewer._renderPage(stickyPdfPage, viewer._renderToken, viewer.scale);
+    viewer._renderAnnotations();
     check('便利贴图标渲染', document.querySelectorAll('.sticky-icon').length >= 1);
     await sleep(300);
     await takeReadmeShot('03-reader-annot');
@@ -757,10 +787,38 @@ export async function runSelftest(ctx) {
     await notesWorkspace.init();
     await notesWorkspace.refresh();
     check('旧论文笔记迁移出主笔记指针', !!reloaded.primaryNoteId);
+    check('新入库论文默认没有主笔记', !(await bridge.getPaper(bert.id)).primaryNoteId);
     showView('notes');
     await sleep(120);
     await notesWorkspace.openNote(reloaded.primaryNoteId);
     check('全局笔记中心显示迁移主笔记', state.view === 'notes' && notesWorkspace.currentId === reloaded.primaryNoteId && document.querySelector('#notesList').textContent.includes('阅读笔记'));
+    check('笔记库默认筛选当前论文库', notesWorkspace.libraryFilter === state.currentLibraryId && document.querySelector('#notesLibraryFilter').value === state.currentLibraryId && notesWorkspace.visibleNotes().every(note => note.paperIds.some(id => (notesWorkspace.paperById(id)?.libraryIds || []).includes(state.currentLibraryId))));
+    check('笔记库移除关联论文筛选', !document.querySelector('#notesPaperFilter') && typeof notesWorkspace.paperFilter === 'undefined');
+    const notesSortWrapper = document.querySelector('.notes-list-tools .pw-select-notesSort');
+    check('笔记排序位于列表内且使用小图标', !!notesSortWrapper && notesSortWrapper.getBoundingClientRect().width <= 32 && getComputedStyle(notesSortWrapper.querySelector('.pw-select-value')).display === 'none' && !!notesSortWrapper.querySelector('.pw-select-leading'));
+    const notesResizer = document.querySelector('#notesBrowserResizer');
+    const notesListWidth = () => Math.round(parseFloat(getComputedStyle(document.querySelector('#notesBrowser')).width));
+    const notesWidthBefore = notesListWidth();
+    notesResizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const notesWidthAfter = notesListWidth();
+    check('笔记列表边缘支持调整宽度并保存', notesWidthAfter > notesWidthBefore && Number(localStorage.getItem('pg-notes-sidebar-width')) === notesWidthAfter,
+      JSON.stringify({ before: notesWidthBefore, after: notesWidthAfter, saved: localStorage.getItem('pg-notes-sidebar-width') }));
+    document.querySelector('#btnNotesBack').click();
+    showView('notes');
+    await sleep(120);
+    check('笔记列表重新打开后保持调整宽度', notesListWidth() === notesWidthAfter);
+    notesResizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const customSortTrigger = document.querySelector('.pw-select-notesSort .pw-select-trigger');
+    customSortTrigger.click();
+    await sleep(30);
+    const customSortMenu = document.querySelector('#' + customSortTrigger.getAttribute('aria-controls'));
+    check('统一下拉弹出层具备 Material 配色圆角与选中图标', !customSortMenu.classList.contains('hidden') && parseFloat(getComputedStyle(customSortMenu).borderTopLeftRadius) >= 16 && !!customSortMenu.querySelector('.pw-select-option.selected .ri-check-line'));
+    const titleSortIndex = [...document.querySelector('#notesSort').options].findIndex(option => option.value === 'title');
+    customSortMenu.querySelector('[data-index="' + titleSortIndex + '"]').click();
+    await sleep(30);
+    check('统一下拉选择回写原生值与筛选模型', document.querySelector('#notesSort').value === 'title' && notesWorkspace.sort === 'title' && customSortMenu.classList.contains('hidden'));
+    document.querySelector('#notesSort').value = 'updated';
+    document.querySelector('#notesSort').dispatchEvent(new Event('change'));
     document.querySelector('#btnNotesBack').click();
     check('笔记页可退出并返回论文库', state.view === 'library' && document.querySelector('#libraryView').classList.contains('hidden') === false && document.querySelector('#notesView').classList.contains('hidden'));
     showView('notes');
@@ -777,6 +835,12 @@ export async function runSelftest(ctx) {
     check('笔记卡片长连续文本不会撑出卡片', !!overflowCard && overflowCard.scrollWidth <= overflowCard.clientWidth + 1 && getComputedStyle(overflowSnippet).overflowWrap === 'anywhere',
       overflowCard && `card=${overflowCard.scrollWidth}/${overflowCard.clientWidth} wrap=${getComputedStyle(overflowSnippet).overflowWrap}`);
     await bridge.deleteNote(overflowNote.id, true);
+    const latexNote = await bridge.createNote({ title: '质能关系 $E=mc^2$', content: '核心公式 $E=mc^2$，需要继续推导。', paperIds: [attention.id], tags: [] });
+    await notesWorkspace.refresh();
+    const latexCard = document.querySelector('#notesList [data-note-id="' + latexNote.id + '"]');
+    check('笔记标题与内容概要渲染 LaTeX', !!latexCard?.querySelector('.note-list-title .katex') && !!latexCard?.querySelector('.note-list-snippet .katex') && !latexCard.textContent.includes('$E=mc^2$'),
+      latexCard ? latexCard.innerHTML.slice(0, 260) : 'missing');
+    await bridge.deleteNote(latexNote.id, true);
     await notesWorkspace.refresh();
     await notesWorkspace.openNote(globalNoteId);
     const noteTitleInput = document.querySelector('#noteEditorMount .note-title-input');
@@ -804,14 +868,31 @@ export async function runSelftest(ctx) {
     await sleep(40);
     activeNoteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     check('论文提及插入稳定论文 id', noteContentInput.value.includes('[[' + attention.id));
-    await setNoteSource(noteContentInput.value + '\n/todo');
+    await setNoteSource(noteContentInput.value + '\n在段落中/');
     activeNoteInput = await editNoteLine(4);
     await sleep(40);
+    const commandPopup = document.querySelector('#noteEditorMount .note-completion');
+    const commandItems = [...commandPopup.querySelectorAll('.note-completion-item')];
+    check('斜杠在段落任意位置触发快捷选单', !commandPopup.classList.contains('hidden') && commandItems.length >= 24);
+    check('快捷选单分类分区且宽度收窄', commandPopup.querySelectorAll('.note-completion-group').length >= 5 && commandPopup.getBoundingClientRect().width <= 340,
+      JSON.stringify({ groups: commandPopup.querySelectorAll('.note-completion-group').length, width: commandPopup.getBoundingClientRect().width }));
+    check('快捷选单直接显示功能与无斜杠指令', commandItems.every(item => !item.querySelector('.note-completion-sub').textContent.includes('/')) && commandItems.some(item => item.querySelector('.note-completion-main').textContent === '待办事项' && item.querySelector('.note-completion-sub').textContent === 'todo'));
+    document.execCommand('insertText', false, 'todo');
+    await sleep(40);
     activeNoteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    check('斜杠命令自动补全待办', noteContentInput.value.includes('- [ ]'));
+    check('段中斜杠命令自动补全待办', noteContentInput.value.includes('在段落中- [ ]'));
+    document.execCommand('insertText', false, '/bold');
+    await sleep(40);
+    activeNoteInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    check('扩充行内指令插入内容并定位光标', noteContentInput.value.includes('**粗体**') && notesWorkspace.editor._caretOffset() === notesWorkspace.editor.active.source.length - 2,
+      JSON.stringify({ source: notesWorkspace.editor.active.source, caret: notesWorkspace.editor._caretOffset() }));
     await setNoteSource(noteContentInput.value + '\n\n**即时预览**');
     activeNoteInput = await editNoteLine(6);
-    check('编辑当前行时不切换成整篇源码', activeNoteInput.value === '**即时预览**' && !document.querySelector('#noteEditorMount .note-live-block.editing strong'));
+    check('编辑当前行保持源码模型', activeNoteInput.value === '**即时预览**');
+    check('混合渲染：光标外的内联结构即时渲染', !!document.querySelector('#noteEditorMount .note-live-block.editing strong'));
+    notesWorkspace.editor._setCaret(notesWorkspace.editor.active.el, 3);
+    await sleep(60);
+    check('光标进入内联结构展开为源码', !document.querySelector('#noteEditorMount .note-live-block.editing strong') && document.querySelector('#noteEditorMount .note-live-block.editing').textContent === '**即时预览**');
     const preservedNoteBlock = document.querySelector('#noteEditorMount .note-live-block[data-unit-start="0"]');
     preservedNoteBlock.dataset.testPreserved = 'yes';
     notesWorkspace.editor._commitActive();
@@ -825,6 +906,333 @@ export async function runSelftest(ctx) {
     check('多行粘贴重建后续块行号', document.querySelector('#noteEditorMount .note-live-block[data-unit-start="0"]') !== preservedNoteBlock && !!document.querySelector('#noteEditorMount .note-live-block[data-unit-start="7"]'));
     await setNoteSource(sourceBeforePaste);
     check('离开当前行渲染 Markdown 与内链', !!document.querySelector('#noteEditorMount .note-live-preview strong') && !!document.querySelector('#noteEditorMount .note-live-preview [data-note-id]') && !!document.querySelector('#noteEditorMount .note-live-preview [data-paper-id]'));
+    // ---------- 连续输入、自动保存焦点与行盒稳定 ----------
+    await setNoteSource('# 标题\n\n正文\n\n- 列表\n\n> 引用');
+    const stableRows = [];
+    for (const line of [0, 2, 4, 6]) {
+      const rendered = notesWorkspace.editor._blockElementByStart(line);
+      const before = rendered.getBoundingClientRect();
+      notesWorkspace.editor._showEditor(line, line, undefined, 0);
+      const editing = notesWorkspace.editor.active.el.getBoundingClientRect();
+      notesWorkspace.editor._commitActive();
+      const settled = notesWorkspace.editor._blockElementByStart(line).getBoundingClientRect();
+      stableRows.push({ line, top: editing.top - before.top, height: editing.height - before.height, exitTop: settled.top - before.top, exitHeight: settled.height - before.height });
+    }
+    check('进入与退出编辑保持行盒位置高度一致', stableRows.every(item => Math.abs(item.top) < 0.1 && Math.abs(item.height) < 0.1 && Math.abs(item.exitTop) < 0.1 && Math.abs(item.exitHeight) < 0.1), JSON.stringify(stableRows));
+    await setNoteSource('a');
+    notesWorkspace.editor._showEditor(0, 0, 'a', 1);
+    const typingEl = notesWorkspace.editor.active.el;
+    for (const char of ['b', 'c', 'd', 'e', 'f']) {
+      document.execCommand('insertText', false, char);
+      await sleep(30);
+    }
+    check('连续输入按击键顺序追加且光标留在行尾', notesWorkspace.editor.textarea.value === 'abcdef' && notesWorkspace.editor._caretOffset() === 6,
+      JSON.stringify({ source: notesWorkspace.editor.textarea.value, caret: notesWorkspace.editor._caretOffset() }));
+    const typingRevision = notesWorkspace.editor.current.revision;
+    await sleep(1100);
+    const autoSavedTyping = await bridge.getNote(globalNoteId);
+    check('自动保存不退出编辑或移动光标', notesWorkspace.editor.active?.el === typingEl && typingEl.isContentEditable && document.activeElement === typingEl && notesWorkspace.editor._caretOffset() === 6 && autoSavedTyping.content === 'abcdef' && autoSavedTyping.revision > typingRevision,
+      JSON.stringify({ active: !!notesWorkspace.editor.active, focused: document.activeElement === typingEl, caret: notesWorkspace.editor._caretOffset(), saved: autoSavedTyping.content }));
+    await setNoteSource('行内 `const x = 1`\n\n```javascript\n// 示例\nconst answer = 42;\nconsole.log(answer);\n```');
+    await sleep(80);
+    const codeBlock = document.querySelector('#noteEditorMount .md-code-block');
+    check('代码块组件包含行号语言与按语言高亮', !!codeBlock && codeBlock.querySelectorAll('.md-code-line-no').length === 3 && codeBlock.querySelector('.md-code-language')?.textContent === 'JavaScript' && !!codeBlock.querySelector('.code-token-comment') && !!codeBlock.querySelector('.code-token-keyword') && !!codeBlock.querySelector('.code-token-number'));
+    const inlineCode = document.querySelector('#noteEditorMount .markdown p code');
+    const codeThemeBefore = document.documentElement.dataset.theme || 'dark';
+    window.__pg.applyTheme('light');
+    await sleep(40);
+    const inlineLightBackground = getComputedStyle(inlineCode).backgroundColor;
+    window.__pg.applyTheme('dark');
+    await sleep(40);
+    const inlineDarkBackground = getComputedStyle(inlineCode).backgroundColor;
+    window.__pg.applyTheme(codeThemeBefore);
+    check('行内代码背景区分且兼容明暗主题', inlineLightBackground !== inlineDarkBackground && inlineLightBackground !== 'rgba(0, 0, 0, 0)' && inlineDarkBackground !== 'rgba(0, 0, 0, 0)', `${inlineLightBackground} | ${inlineDarkBackground}`);
+    await bridge.selftestShot('code-editor-focus');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 0);
+    const codeCopyButton = codeBlock.querySelector('.md-code-copy');
+    codeCopyButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    const copyConfirmed = await waitFor(() => codeCopyButton.classList.contains('copied'), 1500);
+    const copiedCode = await navigator.clipboard.readText().catch(() => '剪贴板不可用');
+    check('代码块复制保留原始代码且不含行号', copiedCode.replace(/\r\n/g, '\n') === '// 示例\nconst answer = 42;\nconsole.log(answer);' && copyConfirmed && !notesWorkspace.editor.active,
+      JSON.stringify({ copiedCode, copyConfirmed, active: notesWorkspace.editor.active?.start ?? null }));
+    const staticCodeBlock = document.querySelector('#noteEditorMount .md-code-block');
+    const codeUnit = staticCodeBlock.closest('.note-live-block');
+    const codeUnitRect = codeUnit.getBoundingClientRect();
+    const codeBlockRect = staticCodeBlock.getBoundingClientRect();
+    const { borderTopWidth, borderTopColor, borderTopLeftRadius, backgroundColor } = getComputedStyle(staticCodeBlock);
+    const codeBlockStyle = { borderTopWidth, borderTopColor, borderTopLeftRadius, backgroundColor };
+    codeBlock.querySelector('.md-code-line-content').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    await sleep(40);
+    check('点击代码正文进入组件内直接编辑', notesWorkspace.editor.active?.el === codeUnit && !!notesWorkspace.editor.active?.codeEdit && !!codeUnit.querySelector('.md-code-line-content[contenteditable="true"]'));
+    const editingCodeBlock = codeUnit.querySelector('.md-code-block');
+    const editingUnitRect = codeUnit.getBoundingClientRect();
+    const editingBlockRect = editingCodeBlock.getBoundingClientRect();
+    const editingBlockStyle = getComputedStyle(editingCodeBlock);
+    check('代码块编辑前后尺寸边框与背景一致', Math.abs(editingUnitRect.top - codeUnitRect.top) < 0.1 && Math.abs(editingUnitRect.left - codeUnitRect.left) < 0.1 && Math.abs(editingUnitRect.width - codeUnitRect.width) < 0.1 && Math.abs(editingUnitRect.height - codeUnitRect.height) < 0.1 && Math.abs(editingBlockRect.height - codeBlockRect.height) < 0.1 && parseFloat(editingBlockStyle.borderTopWidth) > 0 && editingBlockStyle.borderTopWidth === codeBlockStyle.borderTopWidth && editingBlockStyle.borderTopColor === codeBlockStyle.borderTopColor && editingBlockStyle.borderTopLeftRadius === codeBlockStyle.borderTopLeftRadius && editingBlockStyle.backgroundColor === codeBlockStyle.backgroundColor,
+      JSON.stringify({ before: { top: codeUnitRect.top, unitHeight: codeUnitRect.height, blockHeight: codeBlockRect.height, width: codeBlockStyle.borderTopWidth, radius: codeBlockStyle.borderTopLeftRadius, background: codeBlockStyle.backgroundColor }, after: { top: editingUnitRect.top, unitHeight: editingUnitRect.height, blockHeight: editingBlockRect.height, width: editingBlockStyle.borderTopWidth, radius: editingBlockStyle.borderTopLeftRadius, background: editingBlockStyle.backgroundColor, color: editingBlockStyle.borderTopColor } }));
+    notesWorkspace.editor._setCaret(codeUnit, notesWorkspace.editor.active.codeEdit.prefix.length);
+    document.execCommand('insertText', false, 'X');
+    await sleep(30);
+    check('代码正文输入同步源码且不包含行号', notesWorkspace.editor.active?.source === '```javascript\nX// 示例\nconst answer = 42;\nconsole.log(answer);\n```' && notesWorkspace.editor._caretOffset() === notesWorkspace.editor.active.codeEdit.prefix.length + 1,
+      JSON.stringify({ source: notesWorkspace.editor.active?.source, caret: notesWorkspace.editor._caretOffset() }));
+    codeUnit.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }));
+    await sleep(40);
+    const activeCodeUnit = notesWorkspace.editor.active.el;
+    const compactCodeLine = activeCodeUnit.querySelector('.md-code-line-content');
+    check('代码块回车新增代码行且行距为 1', notesWorkspace.editor.active?.codeEdit.content === 'X\n// 示例\nconst answer = 42;\nconsole.log(answer);' && activeCodeUnit.querySelectorAll('.md-code-line').length === 4 && Math.abs(parseFloat(getComputedStyle(compactCodeLine).lineHeight) / parseFloat(getComputedStyle(compactCodeLine).fontSize) - 1) < 0.01 && Math.abs(compactCodeLine.getBoundingClientRect().height - 12) < 0.1 && getComputedStyle(compactCodeLine).fontSize === '12px' && getComputedStyle(compactCodeLine).letterSpacing === 'normal' && getComputedStyle(compactCodeLine).marginTop === '0px',
+      JSON.stringify({ content: notesWorkspace.editor.active?.codeEdit.content, lineHeight: compactCodeLine && getComputedStyle(compactCodeLine).lineHeight, height: compactCodeLine.getBoundingClientRect().height }));
+    const focusedCodeRow = document.activeElement.closest('.md-code-line');
+    check('当前代码行高亮与行高一致', !!focusedCodeRow && Math.abs(focusedCodeRow.getBoundingClientRect().height - parseFloat(getComputedStyle(compactCodeLine).lineHeight)) < 0.01 && getComputedStyle(focusedCodeRow).backgroundColor !== 'rgba(0, 0, 0, 0)',
+      JSON.stringify({ height: focusedCodeRow?.getBoundingClientRect().height, lineHeight: getComputedStyle(compactCodeLine).lineHeight, background: focusedCodeRow && getComputedStyle(focusedCodeRow).backgroundColor }));
+    const codePrefixLength = notesWorkspace.editor.active.codeEdit.prefix.length;
+    notesWorkspace.editor._setCodeCaret(activeCodeUnit, codePrefixLength + 3);
+    activeCodeUnit.querySelector('.md-code-line-content[contenteditable="true"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    const codeCaretUp = notesWorkspace.editor._caretOffset();
+    activeCodeUnit.querySelector('.md-code-line-content[contenteditable="true"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    check('代码块内上下移动光标并保留目标列', codeCaretUp === codePrefixLength + 1 && notesWorkspace.editor._caretOffset() === codePrefixLength + 3 && notesWorkspace.editor.active.codeEdit.content === 'X\n// 示例\nconst answer = 42;\nconsole.log(answer);',
+      JSON.stringify({ up: codeCaretUp, down: notesWorkspace.editor._caretOffset(), prefix: codePrefixLength }));
+    notesWorkspace.editor._commitActive();
+    await setNoteSource('A `code` B');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 2);
+    const inlineEditEl = notesWorkspace.editor.active.el;
+    inlineEditEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键从左侧进入 inline code 且不退出行编辑', notesWorkspace.editor.active?.el === inlineEditEl && notesWorkspace.editor._caretOffset() === 3 && notesWorkspace.editor.active.expandedIndex >= 0 && inlineEditEl.isContentEditable);
+    inlineEditEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键从左侧移出 inline code 后保持行编辑', notesWorkspace.editor.active?.el === inlineEditEl && notesWorkspace.editor._caretOffset() === 2 && notesWorkspace.editor.active.units.some(unit => unit.kind === 'code' && unit.rendered) && inlineEditEl.isContentEditable);
+    notesWorkspace.editor._setCaret(inlineEditEl, 8);
+    inlineEditEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键从右侧进入 inline code 且不退出编辑行', notesWorkspace.editor.active?.el === inlineEditEl && notesWorkspace.editor._caretOffset() === 7 && notesWorkspace.editor.active.expandedIndex >= 0 && inlineEditEl.isContentEditable);
+    inlineEditEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键从右侧移出 inline code 后保持行编辑', notesWorkspace.editor.active?.el === inlineEditEl && notesWorkspace.editor._caretOffset() === 8 && notesWorkspace.editor.active.units.some(unit => unit.kind === 'code' && unit.rendered) && inlineEditEl.isContentEditable);
+    document.execCommand('insertText', false, 'X');
+    await sleep(30);
+    check('方向键右移出行内代码后写入正常文本', notesWorkspace.editor.active?.source === 'A `code`X B', notesWorkspace.editor.active?.source);
+    notesWorkspace.editor._setCaret(notesWorkspace.editor.active.el, 2);
+    await sleep(30);
+    document.execCommand('insertText', false, 'Y');
+    await sleep(30);
+    check('方向键左移出行内代码后写入正常文本', notesWorkspace.editor.active?.source === 'A Y`code`X B', notesWorkspace.editor.active?.source);
+    await setNoteSource('末尾 `code`');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 8);
+    const endInlineEl = notesWorkspace.editor.active.el;
+    endInlineEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await sleep(30);
+    const endInlineSelection = window.getSelection();
+    const endInlineCaretOutside = endInlineSelection.anchorNode === endInlineEl && endInlineSelection.anchorOffset === endInlineEl.childNodes.length;
+    check('行尾 inline code 移出后光标保留在行尾', notesWorkspace.editor.active?.el === endInlineEl && notesWorkspace.editor._caretOffset() === 9 && notesWorkspace.editor.active.source === '末尾 `code`' && endInlineCaretOutside,
+      JSON.stringify({ caret: notesWorkspace.editor._caretOffset(), anchor: endInlineSelection.anchorNode?.nodeName, offset: endInlineSelection.anchorOffset, children: endInlineEl.childNodes.length }));
+    endInlineEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('行尾 inline code 再次右移不跳到其他行', notesWorkspace.editor.active?.el === endInlineEl && notesWorkspace.editor._caretOffset() === 9 && notesWorkspace.editor.active.source === '末尾 `code`');
+    document.execCommand('insertText', false, 'Z');
+    await sleep(30);
+    check('行尾 inline code 移出后输入普通文本', notesWorkspace.editor.active?.source === '末尾 `code`Z' && notesWorkspace.editor._caretOffset() === 10 && notesWorkspace.editor.active.units.at(-1)?.kind === 'text',
+      JSON.stringify({ source: notesWorkspace.editor.active?.source, caret: notesWorkspace.editor._caretOffset(), last: notesWorkspace.editor.active?.units.at(-1)?.kind }));
+    await setNoteSource('上行 `code`\n\n下行 text');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 4);
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键向下从 inline code 移到下一行', notesWorkspace.editor.active?.start === 2 && notesWorkspace.editor.active.source === '下行 text' && notesWorkspace.editor._caretOffset() === 4,
+      JSON.stringify({ start: notesWorkspace.editor.active?.start, source: notesWorkspace.editor.active?.source, caret: notesWorkspace.editor._caretOffset() }));
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    await sleep(30);
+    check('方向键向上返回原 inline code 位置', notesWorkspace.editor.active?.start === 0 && notesWorkspace.editor.active.source === '上行 `code`' && notesWorkspace.editor._caretOffset() === 4 && notesWorkspace.editor.active.expandedIndex >= 0,
+      JSON.stringify({ start: notesWorkspace.editor.active?.start, caret: notesWorkspace.editor._caretOffset() }));
+    await setNoteSource(sourceBeforePaste);
+    const beforeUndo = notesWorkspace.editor.textarea.value;
+    activeNoteInput = await editNoteLine(6);
+    activeNoteInput.value = '撤销验证临时文本';
+    activeNoteInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(40);
+    notesWorkspace.editor.active.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+    await sleep(80);
+    check('Ctrl+Z 撤销上一次编辑', notesWorkspace.editor.textarea.value === beforeUndo);
+    check('撤销后光标回到被编辑的块', !!notesWorkspace.editor.active && notesWorkspace.editor.active.start === 6);
+    notesWorkspace.editor.active.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true }));
+    await sleep(80);
+    check('Ctrl+Y 重做刚才的编辑', notesWorkspace.editor.textarea.value.includes('撤销验证临时文本'));
+    await setNoteSource(beforeUndo);
+    // ---------- 跨块拖选删除 ----------
+    await setNoteSource('第一段 AAA\n\n第二段 BBB\n\n第三段 CCC');
+    const blockA = document.querySelector('#noteEditorMount .note-live-block[data-unit-start="0"]');
+    const blockC = document.querySelector('#noteEditorMount .note-live-block[data-unit-start="4"]');
+    window.getSelection().setBaseAndExtent(blockA.querySelector('p').firstChild, 3, blockC.querySelector('p').firstChild, 2);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    await sleep(60);
+    check('跨块拖选删除合并首尾内容', notesWorkspace.editor.textarea.value === '第一段段 CCC');
+    notesWorkspace.editor._undo();
+    await sleep(60);
+    check('撤销跨块删除', notesWorkspace.editor.textarea.value.includes('第二段 BBB'));
+    // ---------- 跨块剪切 ----------
+    notesWorkspace.editor._commitActive();
+    const blockA2 = document.querySelector('#noteEditorMount .note-live-block[data-unit-start="0"]');
+    const blockC2 = document.querySelector('#noteEditorMount .note-live-block[data-unit-start="4"]');
+    window.getSelection().setBaseAndExtent(blockA2.querySelector('p').firstChild, 3, blockC2.querySelector('p').firstChild, 2);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', ctrlKey: true, bubbles: true }));
+    await sleep(60);
+    check('跨块剪切删除选中内容', notesWorkspace.editor.textarea.value === '第一段段 CCC');
+    const clipText = await navigator.clipboard.readText().catch(() => '剪贴板不可用');
+    check('剪切内容进入剪贴板', clipText.includes('AAA') || clipText === '剪贴板不可用', clipText.slice(0, 40));
+    await setNoteSource(beforeUndo);
+    // ---------- 行首退格退标记 ----------
+    await setNoteSource('# 标题\n\n正文');
+    notesWorkspace.editor._showEditor(0, 0, '# 标题', 0);
+    notesWorkspace.editor.active.el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }));
+    await sleep(60);
+    check('行首退格先退标题标记', notesWorkspace.editor.textarea.value === '标题\n\n正文');
+    // ---------- 选中自动包裹 ----------
+    notesWorkspace.editor._showEditor(0, 0, undefined, 2);
+    const wrapEl = notesWorkspace.editor.active.el;
+    const wrapText = (() => { const w = document.createTreeWalker(wrapEl, NodeFilter.SHOW_TEXT); return w.nextNode(); })();
+    window.getSelection().setBaseAndExtent(wrapText, 0, wrapText, 2);
+    wrapEl.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: '*', bubbles: true, cancelable: true }));
+    await sleep(60);
+    check('选中输入星号自动包裹', notesWorkspace.editor.textarea.value.startsWith('*标题*'));
+    await setNoteSource(beforeUndo);
+    // ---------- Esc 两段选择 ----------
+    await setNoteSource('一段内容');
+    notesWorkspace.editor._showEditor(0, 0, '一段内容', 2);
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(40);
+    const escSel = window.getSelection();
+    check('Esc 第一段选中块内容', !escSel.isCollapsed && escSel.toString() === '一段内容', escSel.toString());
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(40);
+    check('Esc 第二段退出编辑', !notesWorkspace.editor.active);
+    // ---------- Shift+向下 跨块扩选 ----------
+    await setNoteSource('第一行 AA\n\n第二行 BB');
+    notesWorkspace.editor._showEditor(0, 0, '第一行 AA', 2);
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }));
+    await sleep(40);
+    const shiftSel = window.getSelection().toString();
+    const shiftSelObj = window.getSelection();
+    check('Shift+向下跨块扩选', shiftSel.includes(' AA') && shiftSel.includes('第二'), JSON.stringify(shiftSel) + '|a=' + (shiftSelObj.anchorNode && shiftSelObj.anchorNode.nodeName + '@' + shiftSelObj.anchorOffset) + '|f=' + (shiftSelObj.focusNode && shiftSelObj.focusNode.nodeName + '@' + shiftSelObj.focusOffset));
+    // ---------- 连续回车与双击创建空行 ----------
+    await setNoteSource('一行');
+    notesWorkspace.editor._showEditor(0, 0, '一行', 2);
+    const enterLineTops = [];
+    for (let i = 0; i < 3; i++) {
+      notesWorkspace.editor.active.el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }));
+      await sleep(20);
+      enterLineTops.push(notesWorkspace.editor.active ? notesWorkspace.editor.active.el.getBoundingClientRect().top : null);
+    }
+    check('连续回车每次只新增一个空行', notesWorkspace.editor.textarea.value === '一行\n\n\n' && notesWorkspace.editor.active?.start === 3, JSON.stringify({ source: notesWorkspace.editor.textarea.value, active: notesWorkspace.editor.active?.start }));
+    check('连续回车光标逐行下移', enterLineTops.every((top, index) => index === 0 || top > enterLineTops[index - 1] + 10), JSON.stringify(enterLineTops));
+    notesWorkspace.editor._commitActive();
+    await sleep(60);
+    const firstBlank = notesWorkspace.editor._blockElementByStart(1);
+    check('提交后空行不消失且保留可视高度', notesWorkspace.editor.textarea.value === '一行\n\n\n' && !!firstBlank && firstBlank.getBoundingClientRect().height >= 20, firstBlank ? firstBlank.getBoundingClientRect().height : 'missing');
+    await setNoteSource('一行');
+    const lastNonEmpty = document.querySelector('#noteEditorMount .note-live-block:not(.note-live-empty)');
+    const lastRect = lastNonEmpty.getBoundingClientRect();
+    const lineH = parseFloat(getComputedStyle(lastNonEmpty).lineHeight) || 20;
+    const blankClick = { clientY: lastRect.bottom + lineH * 4, clientX: lastRect.left + 10, button: 0 };
+    for (let detail = 1; detail <= 2; detail++) {
+      const target = document.elementFromPoint(blankClick.clientX, blankClick.clientY) || document.querySelector('#noteEditorMount .note-live-preview');
+      for (const type of ['mousedown', 'mouseup', 'click']) target.dispatchEvent(new MouseEvent(type, { ...blankClick, bubbles: true, cancelable: true, detail }));
+      if (detail === 2) target.dispatchEvent(new MouseEvent('dblclick', { ...blankClick, bubbles: true, cancelable: true, detail }));
+      await sleep(30);
+    }
+    const doubleClickLines = notesWorkspace.editor.textarea.value.split('\n');
+    check('双击末尾空白创建到点击行的空行', doubleClickLines.length === 5 && !!notesWorkspace.editor.active, doubleClickLines.length);
+    check('双击光标落在点击位置的真实空行', notesWorkspace.editor.active?.start === 4 && notesWorkspace.editor.active?.start === doubleClickLines.length - 1, JSON.stringify({ active: notesWorkspace.editor.active?.start, lines: doubleClickLines.length }));
+    await setNoteSource(beforeUndo);
+    // ---------- 查找替换 ----------
+    await setNoteSource('苹果 香蕉\n\n香蕉 苹果');
+    notesWorkspace.editor.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    check('Ctrl+F 打开查找栏', !document.querySelector('#noteEditorMount .note-findbar').classList.contains('hidden'));
+    const findInput = document.querySelector('#noteEditorMount .nf-input');
+    findInput.value = '香蕉';
+    findInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(60);
+    check('查找计数并高亮首个匹配', document.querySelector('#noteEditorMount .nf-count').textContent === '1/2' && window.getSelection().toString() === '香蕉');
+    document.querySelector('#noteEditorMount [data-nf="next"]').click();
+    await sleep(60);
+    check('下一个匹配跳到第二处', document.querySelector('#noteEditorMount .nf-count').textContent === '2/2' && window.getSelection().toString() === '香蕉');
+    document.querySelector('#noteEditorMount .nf-replace').value = '橙子';
+    document.querySelector('#noteEditorMount [data-nf="replaceAll"]').click();
+    await sleep(60);
+    check('全部替换', notesWorkspace.editor.textarea.value === '苹果 橙子\n\n橙子 苹果', notesWorkspace.editor.textarea.value);
+    document.querySelector('#noteEditorMount [data-nf="close"]').click();
+    // ---------- 链接编辑弹层 ----------
+    await setNoteSource('参见 [旧文字](https://example.com/a)');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 2);
+    await sleep(40);
+    const linkSpan = document.querySelector('#noteEditorMount .note-live-block.editing .md-link');
+    check('编辑态链接渲染', !!linkSpan);
+    linkSpan.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await sleep(40);
+    check('点击链接弹出编辑器', !!document.querySelector('.note-link-pop'), JSON.stringify({
+      active: !!notesWorkspace.editor.active,
+      units: (notesWorkspace.editor.active?.units || []).map(u => u.kind).join(','),
+      wrap: linkSpan.closest('[data-u]')?.dataset.u ?? null,
+      pop: !!notesWorkspace.editor.linkPop,
+    }));
+    document.querySelector('.note-link-pop .nl-text').value = '新文字';
+    document.querySelector('.note-link-pop .nl-url').value = 'https://example.com/b';
+    document.querySelector('.note-link-pop .nl-url').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await sleep(60);
+    check('链接编辑器回写文字与地址', notesWorkspace.editor.textarea.value.includes('[新文字](https://example.com/b)'));
+    // ---------- 图片粘贴 ----------
+    await setNoteSource('');
+    notesWorkspace.editor._showEditor(1, 1, '', 0);
+    const imgCanvas = document.createElement('canvas');
+    imgCanvas.width = 8;
+    imgCanvas.height = 8;
+    imgCanvas.getContext('2d').fillStyle = '#f00';
+    imgCanvas.getContext('2d').fillRect(0, 0, 8, 8);
+    const imgBlob = await new Promise(resolve => imgCanvas.toBlob(resolve, 'image/png'));
+    const imgFile = new File([imgBlob], 'test.png', { type: 'image/png' });
+    const dt = new DataTransfer();
+    dt.items.add(imgFile);
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteEvent, 'clipboardData', { value: dt });
+    notesWorkspace.editor.active.el.dispatchEvent(pasteEvent);
+    for (let i = 0; i < 30 && !notesWorkspace.editor.textarea.value.includes('data:image'); i++) await sleep(100);
+    check('粘贴图片写入 data URL 图片行', notesWorkspace.editor.textarea.value.includes('![image](data:image'));
+    const imgEl = document.querySelector('#noteEditorMount .note-live-block img');
+    check('图片渲染显示', !!imgEl);
+    imgEl.closest('.note-live-block').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    await sleep(60);
+    check('图片原子选中', !!notesWorkspace.editor.active?.atomic);
+    const imageWidthRange = document.querySelector('#noteEditorMount .note-media-tools input[type="range"]');
+    imageWidthRange.value = '55';
+    imageWidthRange.dispatchEvent(new Event('input', { bubbles: true }));
+    check('图片宽度调整写入 Markdown', notesWorkspace.editor.active?.source.includes('"width=55%"') && imgEl.style.width === '55%' && document.querySelector('#noteEditorMount .note-media-tools output').textContent === '55%', notesWorkspace.editor.active?.source.slice(0, 60));
+    notesWorkspace.editor._commitActive();
+    await sleep(60);
+    check('图片宽度重新渲染后保持', document.querySelector('#noteEditorMount .note-live-block img')?.style.width === '55%' && notesWorkspace.editor.textarea.value.includes('"width=55%"'));
+    document.querySelector('#noteEditorMount .note-live-block img').closest('.note-live-block').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    await sleep(40);
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    await sleep(60);
+    check('图片原子删除', !notesWorkspace.editor.textarea.value.includes('data:image'), JSON.stringify({
+      value: notesWorkspace.editor.textarea.value.slice(0, 40),
+      active: notesWorkspace.editor.active && { atomic: notesWorkspace.editor.active.atomic, start: notesWorkspace.editor.active.start, end: notesWorkspace.editor.active.end },
+    }));
+    await setNoteSource('```mermaid\nflowchart LR\n  A --> B\n```');
+    await waitFor(() => document.querySelector('#noteEditorMount .md-mermaid[data-mermaid-state="done"] svg'), 5000);
+    const diagramOutput = document.querySelector('#noteEditorMount .md-mermaid-output');
+    const defaultDiagramSvg = diagramOutput.querySelector('svg');
+    check('未调整时 Mermaid 保持原始尺寸', defaultDiagramSvg.getBoundingClientRect().width < diagramOutput.clientWidth && defaultDiagramSvg.getBoundingClientRect().height > 0,
+      JSON.stringify({ svg: defaultDiagramSvg.getBoundingClientRect().width, container: diagramOutput.clientWidth }));
+    diagramOutput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, cancelable: true }));
+    const diagramWidthRange = document.querySelector('#noteEditorMount .note-media-tools input[type="range"]');
+    diagramWidthRange.value = '65';
+    diagramWidthRange.dispatchEvent(new Event('input', { bubbles: true }));
+    check('Mermaid 图表宽度调整写入围栏', notesWorkspace.editor.textarea.value.startsWith('```mermaid 65%') && diagramOutput.style.width === '65%' && diagramOutput.parentElement.dataset.noteWidth === '65%', notesWorkspace.editor.textarea.value.split('\n')[0]);
+    await setNoteSource('```mermaid 65%\nflowchart LR\n  A --> B\n```');
+    await waitFor(() => document.querySelector('#noteEditorMount .md-mermaid[data-mermaid-state="done"] svg'), 5000);
+    const resizedDiagramOutput = document.querySelector('#noteEditorMount .md-mermaid-output');
+    check('Mermaid 图表宽度重新渲染后保持', resizedDiagramOutput.style.width === '65%' && Math.abs(resizedDiagramOutput.querySelector('svg').getBoundingClientRect().width - resizedDiagramOutput.clientWidth) < 1);
+    await setNoteSource(beforeUndo);
     check('不再提供编辑分屏预览模式切换', !document.querySelector('#noteEditorMount .note-view-modes') && notesWorkspace.editor.mode === 'live');
     await notesWorkspace.flush();
     check('独立笔记自动保存与修订递增', (await bridge.getNote(globalNoteId)).revision > 1 && (await bridge.getNote(globalNoteId)).title === '跨论文综述');
@@ -895,13 +1303,74 @@ export async function runSelftest(ctx) {
     evidenceLink.click();
     await sleep(450);
     check('笔记证据回跳复用当前 PDF 与准确批注', state.view === 'reader' && window.__pg.viewer.doc === evidenceDoc && notesWorkspace.readerPaperId === attention.id);
+    await setNoteSource('拖拽前\n\n拖拽后');
+    const dragTextSpan = document.createElement('span');
+    dragTextSpan.textContent = 'Dragged evidence A';
+    dragTextSpan.style.cssText = 'left:100px;top:500px;font:12px Arial;transform:none;';
+    window.__pg.viewer.pages[0].textLayerEl.appendChild(dragTextSpan);
+    const dragSelectionRange = document.createRange();
+    dragSelectionRange.selectNodeContents(dragTextSpan);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(dragSelectionRange);
+    const evidenceDragData = new DataTransfer();
+    window.__pg.viewer._onTextDragStart({ dataTransfer: evidenceDragData });
+    const blankDropBlock = document.querySelector('#readerNoteEditorMount .note-live-block[data-unit-start="1"]');
+    const blankDropRect = blankDropBlock.getBoundingClientRect();
+    const blankDropPoint = { clientX: blankDropRect.left + 24, clientY: blankDropRect.top + blankDropRect.height / 2, bubbles: true, cancelable: true };
+    blankDropBlock.dispatchEvent(new DragEvent('dragover', { ...blankDropPoint, dataTransfer: evidenceDragData }));
+    blankDropBlock.dispatchEvent(new DragEvent('drop', { ...blankDropPoint, dataTransfer: evidenceDragData }));
+    await waitFor(() => notesWorkspace.editor.textarea.value.includes('Dragged evidence A'), 2500);
+    const draggedAnnotationA = window.__pg.viewer.annotations.find(annotation => annotation.text === 'Dragged evidence A');
+    check('论文选文拖入已有空行创建黄色高亮引用', !!draggedAnnotationA && draggedAnnotationA.color === '#ffe74a' && draggedAnnotationA.quads.length > 0 && notesWorkspace.editor.textarea.value.startsWith('拖拽前\n> Dragged evidence A\n> — [[' + attention.id + '#ann=' + draggedAnnotationA.id + '|') && notesWorkspace.editor.textarea.value.endsWith('\n拖拽后'),
+      JSON.stringify({ color: draggedAnnotationA?.color, source: notesWorkspace.editor.textarea.value.slice(0, 260) }));
+    await setNoteSource('前面文字后面文字');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 4);
+    const textDropPoint = notesWorkspace.editor._domPointAtOffset(notesWorkspace.editor.active.el, 4);
+    const textDropRange = document.createRange();
+    textDropRange.setStart(textDropPoint.node, textDropPoint.offset);
+    const textDropRect = textDropRange.getBoundingClientRect();
+    dragTextSpan.textContent = 'Dragged evidence B';
+    const secondDragSelection = document.createRange();
+    secondDragSelection.selectNodeContents(dragTextSpan);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(secondDragSelection);
+    const secondDragData = new DataTransfer();
+    window.__pg.viewer._onTextDragStart({ dataTransfer: secondDragData });
+    const textDropBlock = document.querySelector('#readerNoteEditorMount .note-live-block[data-unit-start="0"]');
+    const textDragEvent = { clientX: textDropRect.left + 0.2, clientY: textDropRect.top + textDropRect.height / 2, bubbles: true, cancelable: true, dataTransfer: secondDragData };
+    textDropBlock.dispatchEvent(new DragEvent('dragover', textDragEvent));
+    textDropBlock.dispatchEvent(new DragEvent('drop', textDragEvent));
+    await waitFor(() => notesWorkspace.editor.textarea.value.includes('Dragged evidence B'), 2500);
+    const draggedAnnotationB = window.__pg.viewer.annotations.find(annotation => annotation.text === 'Dragged evidence B');
+    check('非空段落中间拖入时插入引用空行并保留前后文字', !!draggedAnnotationB && draggedAnnotationB.color === '#ffe74a' && notesWorkspace.editor.textarea.value.startsWith('前面文字\n> Dragged evidence B\n> — [[' + attention.id + '#ann=' + draggedAnnotationB.id + '|') && notesWorkspace.editor.textarea.value.endsWith('\n后面文字'),
+      notesWorkspace.editor.textarea.value.slice(0, 320));
+    check('拖拽证据链接可回到对应黄色高亮', !!document.querySelector('#readerNoteEditorMount [data-annotation-id="' + draggedAnnotationB?.id + '"]'));
+    dragTextSpan.remove();
+    await setNoteSource('第一行\n\n第二行');
+    notesWorkspace.editor._showEditor(0, 0, undefined, 1);
+    const readerScrollBeforeNoteKey = document.querySelector('#pdfScroll').scrollTop;
+    notesWorkspace.editor.active.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    await sleep(40);
+    check('笔记光标激活时方向键不移动论文', notesWorkspace.editor.active?.source === '第二行' && notesWorkspace.editor._caretOffset() === 1 && document.querySelector('#pdfScroll').scrollTop === readerScrollBeforeNoteKey,
+      JSON.stringify({ source: notesWorkspace.editor.active?.source, caret: notesWorkspace.editor._caretOffset(), scroll: document.querySelector('#pdfScroll').scrollTop }));
+    await window.__pg.viewer.jumpToPage(1, 'auto');
+    document.querySelector('#pdfScroll').dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, cancelable: true }));
+    document.querySelector('#pdfScroll').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await waitFor(() => window.__pg.viewer.visiblePageNum() === 2, 3000);
+    check('点击论文后退出笔记编辑并响应论文方向键', !notesWorkspace.editor.active && document.activeElement === document.querySelector('#pdfScroll') && window.__pg.viewer.visiblePageNum() === 2);
     const oldPanelWidth = parseInt(document.querySelector('#readerPanel').style.flexBasis, 10);
     document.querySelector('#readerPanelResizer').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     check('论文与笔记宽度可用键盘调整并记忆', parseInt(document.querySelector('#readerPanel').style.flexBasis, 10) !== oldPanelWidth && !!localStorage.getItem('pg-reader-panel-width'));
-    document.querySelector('#readerNoteFocus').click();
-    check('笔记专注模式隐藏 PDF', getComputedStyle(document.querySelector('#pdfScroll')).display === 'none');
-    document.querySelector('#readerNoteFocus').click();
-    check('返回双栏恢复 PDF', getComputedStyle(document.querySelector('#pdfScroll')).display !== 'none');
+    check('阅读器笔记页只显示论文主笔记', notesWorkspace.currentId === reloaded.primaryNoteId && notesWorkspace.location === 'reader');
+    check('阅读器笔记页无工具栏与笔记切换列表', !document.querySelector('#tab-notes .reader-notes-toolbar') && !document.querySelector('#readerLinkedNotes'));
+    await openReader(bert.id);
+    await sleep(150);
+    check('无主笔记论文显示创建按钮', !document.querySelector('#readerNotesEmpty').classList.contains('hidden'));
+    document.querySelector('#readerCreateNote').click();
+    await sleep(250);
+    const bertCreatedPaper = await bridge.getPaper(bert.id);
+    const bertCreated = bertCreatedPaper.primaryNoteId ? await bridge.getNote(bertCreatedPaper.primaryNoteId) : null;
+    check('点击创建「阅读笔记 | 标题」主笔记', !!bertCreated && bertCreated.title.includes('阅读笔记 |') && notesWorkspace.currentId === bertCreated.id);
     showView('notes');
     await sleep(120);
     await notesWorkspace.openNote(globalNoteId);
@@ -916,16 +1385,47 @@ export async function runSelftest(ctx) {
     check('单画布渲染 LaTeX 公式', !!document.querySelector('#noteEditorMount .katex'));
     check('LaTeX 上下标保留定位样式', [...document.querySelectorAll('#noteEditorMount .katex [style]')].some(element => element.style.top || element.style.position === 'relative'));
     check('单画布渲染 Markdown 表格', !!document.querySelector('#noteEditorMount table td'));
+    // ---------- 表格网格编辑 ----------
+    const firstCell = document.querySelector('#noteEditorMount .note-live-block table td');
+    firstCell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    check('点击表格单元格进入网格编辑', !!notesWorkspace.editor.tableEdit && firstCell.isContentEditable);
+    firstCell.textContent = 'Attention 改';
+    firstCell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    await sleep(60);
+    check('表格 Tab 移到下一单元格并回写源码', notesWorkspace.editor.textarea.value.includes('Attention 改') && notesWorkspace.editor.tableEdit?.col === 1);
+    const linesBeforeEnter = notesWorkspace.editor.textarea.value.split('\n').length;
+    notesWorkspace.editor.tableEdit.cell.textContent = '作用改';
+    notesWorkspace.editor.tableEdit.cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await sleep(60);
+    check('表格 Enter 到下一行并在末尾追加新行', notesWorkspace.editor.textarea.value.includes('作用改') && notesWorkspace.editor.textarea.value.split('\n').length === linesBeforeEnter + 1 && !!notesWorkspace.editor.tableEdit);
+    notesWorkspace.editor.tableEdit.cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(60);
+    check('表格 Escape 提交退出网格编辑', !notesWorkspace.editor.tableEdit);
+    // ---------- 表格工具条行列操作 ----------
+    const cell2 = document.querySelector('#noteEditorMount .note-live-block table td');
+    cell2.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    check('表格编辑显示行列工具条', !!document.querySelector('.note-table-tools'));
+    document.querySelector('.note-table-tools [data-act="row-down"]').click();
+    await sleep(60);
+    check('工具条下方插入行', notesWorkspace.editor.textarea.value.split('\n').length === linesBeforeEnter + 2 && !!notesWorkspace.editor.tableEdit);
+    document.querySelector('.note-table-tools [data-act="col-del"]').click();
+    await sleep(60);
+    check('工具条删除此列', !notesWorkspace.editor.textarea.value.includes('模块') && notesWorkspace.editor.textarea.value.includes('作用改'));
+    notesWorkspace.editor.tableEdit.cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(60);
     check('分块 Live Preview 共享脚注定义与引用', !!document.querySelector('#noteEditorMount .md-footnote-ref') && document.querySelector('#noteEditorMount .md-footnotes')?.textContent.includes('需要回到原文核对'));
     const mermaidBlock = document.querySelector('#noteEditorMount .md-mermaid');
     check('Mermaid 离开源码块后生成 SVG', mermaidBlock?.dataset.mermaidState === 'done' && !!mermaidBlock.querySelector('svg'), mermaidBlock?.textContent.slice(0, 160));
     const mermaidLabels = [...mermaidBlock.querySelectorAll('text, .nodeLabel')].filter(element => element.textContent.trim());
     check('Mermaid 节点文字保留且具有可见尺寸', mermaidLabels.some(element => element.textContent.includes('证据')) && mermaidLabels.every(element => element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0), mermaidLabels.map(element => element.textContent).join('|'));
     mermaidBlock.closest('.note-live-block').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     check('复杂图表块在当前块内编辑完整源码', notesWorkspace.editor.active?.complex && notesWorkspace.editor.active.input.value.includes('flowchart LR'));
     notesWorkspace.editor.active.input.value = notesWorkspace.editor.active.input.value.replace('B[笔记]', 'B[知识]');
     notesWorkspace.editor.active.input.dispatchEvent(new Event('input', { bubbles: true }));
     check('复杂块输入时不被重渲染打断', notesWorkspace.editor.active?.input.value.includes('B[知识]'));
+    notesWorkspace.editor.active.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(40);
     notesWorkspace.editor.active.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await sleep(500);
     check('离开复杂块后更新对应 SVG', document.querySelector('#noteEditorMount .md-mermaid svg')?.textContent.includes('知识'));
@@ -1525,7 +2025,7 @@ export async function runSelftest(ctx) {
 
     // ---------- 11.4 标题 Markdown 渲染 ----------
     const { inlineMd } = await import('./markdown.js');
-    check('行内 Markdown 解析', inlineMd('**粗** `码` *斜* ~~删~~') === '<strong>粗</strong> <code>码</code> <em>斜</em> <del>删</del>', inlineMd('**粗** `码` *斜* ~~删~~'));
+    check('行内 Markdown 与 LaTeX 解析', inlineMd('**粗** `码` *斜* ~~删~~') === '<strong>粗</strong> <code>码</code> <em>斜</em> <del>删</del>' && inlineMd('$E=mc^2$').includes('class="katex"') && inlineMd('`$x$`') === '<code>$x$</code>', inlineMd('$E=mc^2$').slice(0, 100));
     await bridge.updatePaper(attention.id, { title: '**Attention** Is All You Need' });
     await refreshData();
     renderLibrary();
@@ -1596,6 +2096,46 @@ export async function runSelftest(ctx) {
     document.querySelector('#btnBackLib').click();
     await sleep(80);
     check('中文返回按钮保留导入文案', document.querySelector('#btnImport').textContent.includes('导入'));
+
+    // ---------- 11.7c 摘要 Markdown 渲染与点击编辑 ----------
+    const origAbstract = (await bridge.getPaper(attention.id)).abstract || '';
+    await bridge.updatePaper(attention.id, { abstract: '**Transformer** 架构基于 `self-attention` 机制。' });
+    await refreshData();
+    await openReader(attention.id);
+    await sleep(120);
+    const absView = document.querySelector('#metaAbstractView');
+    const absTa = document.querySelector('#metaAbstract');
+    check('摘要以 Markdown 渲染显示', !!absView.querySelector('strong') && !!absView.querySelector('code'), absView.innerHTML.slice(0, 80));
+    check('摘要编辑框默认隐藏', absTa.classList.contains('hidden') && !absView.classList.contains('hidden'));
+    const longAbstract = '这是用于检查摘要完整显示的第一段文字，长度需要覆盖整个信息栏，并在正常系统字体下自然换行。'.repeat(3) + '\n\n第二段摘要同样完整显示，不设置折叠、滚动区域或固定高度。';
+    await bridge.updatePaper(attention.id, { abstract: longAbstract });
+    await refreshData();
+    await openReader(attention.id);
+    document.querySelector('.tabs .tab[data-tab="info"]').click();
+    await sleep(60);
+    const abstractMetrics = element => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight, padding: style.padding, borderColor: style.borderTopColor, backgroundColor: style.backgroundColor, overflow: style.overflow, maxHeight: style.maxHeight };
+    };
+    const abstractBeforeEdit = abstractMetrics(absView);
+    absView.click();
+    await sleep(20);
+    check('点击摘要进入编辑态', !absTa.classList.contains('hidden') && absView.classList.contains('hidden'));
+    const abstractAfterEdit = abstractMetrics(absTa);
+    check('摘要完整展示且编辑切换保持文字位置与尺寸', ['x', 'y', 'width', 'height'].every(key => Math.abs(abstractAfterEdit[key] - abstractBeforeEdit[key]) < 0.1) && ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'padding'].every(key => abstractAfterEdit[key] === abstractBeforeEdit[key]) && abstractBeforeEdit.backgroundColor === 'rgba(0, 0, 0, 0)' && abstractBeforeEdit.overflow === 'visible' && abstractBeforeEdit.maxHeight === 'none' && abstractAfterEdit.borderColor !== abstractBeforeEdit.borderColor,
+      JSON.stringify({ before: abstractBeforeEdit, after: abstractAfterEdit }));
+    check('摘要编辑框随内容增高且不限高', abstractAfterEdit.maxHeight === 'none' && absTa.clientHeight >= absTa.scrollHeight - 1 && Math.abs(absTa.getBoundingClientRect().height - absTa.scrollHeight) <= 2,
+      JSON.stringify({ height: absTa.clientHeight, content: absTa.scrollHeight, maxHeight: abstractAfterEdit.maxHeight }));
+    absTa.value = '修改后的 **摘要**';
+    absTa.dispatchEvent(new FocusEvent('blur'));
+    await sleep(150);
+    check('退出编辑自动保存摘要', (await bridge.getPaper(attention.id)).abstract === '修改后的 **摘要**');
+    check('保存后摘要视图重新渲染', absView.querySelector('strong')?.textContent === '摘要' && absTa.classList.contains('hidden'), absView.innerHTML.slice(0, 80));
+    await bridge.updatePaper(attention.id, { abstract: origAbstract });
+    await refreshData();
+    document.querySelector('#btnBackLib').click();
+    await sleep(80);
 
     // ---------- 11.8 参考文献切分增强（无编号 / 作者-年份标签 / 去重） ----------
     const { splitReferenceEntriesWeb } = await import('./refs-web.js');
@@ -1807,7 +2347,7 @@ export async function runSelftest(ctx) {
       renderLibrary();
       await sleep(200);
       check(`论文库视图无外层留白 ${width}×${height}`, ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].every(key => parseFloat(getComputedStyle(document.querySelector('#libraryView'))[key]) === 0));
-      checkLayoutPairs(`论文库工具栏无重叠 ${width}×${height}`, ['#libraryStats', '.sort-label', '#btnDiscover', '#btnBulkMode', '#btnImport', '#btnGraphFromLib']);
+      checkLayoutPairs(`论文库工具栏无重叠 ${width}×${height}`, ['#libraryStats', '.sort-label', '#btnDiscover', '#btnBulkMode', '#btnImport', '#btnNotes', '#btnGraphFromLib']);
       const toolbarButtons = [...document.querySelectorAll('#libraryToolbar button')].map(layoutRect).filter(Boolean);
       check(`论文库工具按钮未挤出屏幕 ${width}×${height}`, toolbarButtons.every(r => r.left >= 0 && r.right <= width),
         toolbarButtons.map(r => `${r.left.toFixed(0)}..${r.right.toFixed(0)}`).join(' | '));
@@ -1818,6 +2358,9 @@ export async function runSelftest(ctx) {
       document.querySelector('#graphHopCtl').classList.add('hidden');
       await sleep(250);
       checkLayoutPairs(`图谱网络控件无重叠 ${width}×${height}`, ['.graph-back', '.graph-mode-switch', '.graph-filter', '#graphLegend']);
+      const graphTopHeights = ['.graph-back', '.graph-mode-switch', '.graph-filter'].map(sel => layoutRect(document.querySelector(sel)));
+      check(`图谱顶部控件同高对齐 ${width}×${height}`, graphTopHeights.every(r => r && Math.abs(r.height - graphTopHeights[0].height) < 1),
+        graphTopHeights.map(r => r && r.height.toFixed(1)).join(' | '));
       document.querySelector('[data-graph-mode="timeline"]').click();
       await sleep(250);
       checkLayoutPairs(`图谱时间线控件无重叠 ${width}×${height}`, ['.graph-back', '.graph-mode-switch', '.graph-filter', '#graphLegend', '.graph-timeline-ruler', '.graph-timeline-ctl']);

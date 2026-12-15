@@ -30,7 +30,6 @@
       <input id="searchInput" type="search" data-i18n-ph="搜索论文标题、作者、标签、DOI…" placeholder="搜索论文标题、作者、标签、DOI…" autocomplete="off">
     </div>
     <div class="top-actions">
-      <button class="btn" id="btnNotes" data-i18n="笔记" data-i18n-title="打开全局笔记中心" title="打开全局笔记中心">笔记</button>
       <button class="btn" id="btnSettings" data-i18n="设置" data-i18n-title="论文下载与数据目录" title="论文下载与数据目录">设置</button>
       <button class="icon-btn wide" id="btnLang" data-i18n-title="切换中英文界面" title="切换中英文界面">EN</button>
       <button class="icon-btn wide" id="btnTheme" data-i18n-title="切换浅色 / 深色主题" title="切换浅色 / 深色主题"><i class="ri-sun-line remix-icon" aria-hidden="true"></i><span>浅色</span></button>
@@ -64,6 +63,7 @@
             <button class="btn small libside-new" id="btnNewLibrary" data-i18n="新建论文库">新建论文库</button>
           </div>
         </aside>
+        <div id="libSidebarResizer" class="sidebar-resizer"></div>
         <div id="libraryMain">
           <!-- 论文库头部 banner：图标 / 标题 / 简介 / 星标 / 删除 -->
           <div id="libraryBanner" class="library-banner hidden">
@@ -103,7 +103,8 @@
             <button class="btn" id="btnDiscover" data-i18n="发现" data-i18n-title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作" title="库外发现：被库内多篇共同引用的先驱论文 / 同时引用多篇的衍生新作">发现</button>
             <button class="btn" id="btnBulkMode" data-i18n="批量" data-i18n-title="批量选择并删除论文" title="批量选择并删除论文">批量</button>
             <button class="btn" id="btnImport" data-i18n="导入" data-i18n-title="导入论文：链接 / 拖拽文件 / 选择文件" title="导入论文：链接 / 拖拽文件 / 选择文件">导入</button>
-            <button class="btn" id="btnGraphFromLib" data-i18n-title="查看整个论文库的 3D 引用关系图" title="查看整个论文库的 3D 引用关系图"><i class="ri-node-tree remix-icon" aria-hidden="true"></i><span data-i18n="3D 关系图">3D 关系图</span></button>
+            <button class="btn" id="btnNotes" data-i18n-title="打开全局笔记中心" title="打开全局笔记中心"><i class="ri-sticky-note-line remix-icon" aria-hidden="true"></i><span data-i18n="笔记库">笔记库</span></button>
+            <button class="btn" id="btnGraphFromLib" data-i18n-title="查看整个论文库的 3D 引用关系图" title="查看整个论文库的 3D 引用关系图"><i class="ri-mind-map remix-icon" aria-hidden="true"></i><span data-i18n="3D 关系图">3D 关系图</span></button>
           </div>
           <div id="libraryGrid" class="grid"></div>
           <!-- 批量管理操作条 -->
@@ -135,8 +136,9 @@
               <option value="deleted" data-i18n="最近删除">最近删除</option>
             </select>
             <select id="notesLibraryFilter" data-i18n-title="按论文库筛选" title="按论文库筛选"></select>
-            <select id="notesPaperFilter" data-i18n-title="按关联论文筛选" title="按关联论文筛选"></select>
-            <select id="notesSort" data-i18n-title="笔记排序" title="笔记排序">
+          </div>
+          <div class="notes-list-tools">
+            <select id="notesSort" class="pw-select-icon-only" data-i18n-title="笔记排序" title="笔记排序">
               <option value="updated" data-i18n="最近更新">最近更新</option>
               <option value="created" data-i18n="最近创建">最近创建</option>
               <option value="title" data-i18n="标题 A→Z">标题 A→Z</option>
@@ -144,6 +146,7 @@
           </div>
           <div id="notesList" class="notes-list"></div>
         </aside>
+        <div id="notesBrowserResizer" class="sidebar-resizer"></div>
         <main id="notesDocument">
           <div id="noteDocumentActions" class="note-document-actions hidden"></div>
           <div id="notesEmpty" class="notes-empty-state">
@@ -257,7 +260,7 @@
         <div id="outlineRail">
           <button id="btnOutline" data-i18n-title="目录（点击展开）" title="目录（点击展开）" aria-label="展开目录"><i class="ri-file-list-3-line remix-icon" aria-hidden="true"></i><span class="rail-label" data-i18n="目录">目录</span></button>
           <div class="reader-controls">
-            <button class="icon-btn wide" id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图" aria-label="查看本文的引用关系图"><i class="ri-node-tree remix-icon" aria-hidden="true"></i></button>
+            <button id="btnGraphFromReader" data-i18n-title="查看本文的引用关系图" title="查看本文的引用关系图" aria-label="查看本文的引用关系图"><i class="ri-mind-map remix-icon" aria-hidden="true"></i><span class="rail-label" data-i18n="关系图">关系图</span></button>
             <span class="sep"></span>
             <button class="icon-btn" id="zoomOut" data-i18n-title="缩小" title="缩小" aria-label="缩小"><i class="ri-subtract-line remix-icon" aria-hidden="true"></i></button>
             <span id="zoomLabel">100%</span>
@@ -290,7 +293,7 @@
           </div>
           <div id="outlineList" class="outline-list"></div>
         </div>
-        <div id="pdfScroll">
+        <div id="pdfScroll" tabindex="0">
           <div id="pdfPages"></div>
         </div>
         <div id="readerPanelResizer" role="separator" aria-orientation="vertical" data-i18n-title="拖动调整论文与笔记宽度" title="拖动调整论文与笔记宽度" tabindex="0"></div>
@@ -312,7 +315,7 @@
             </div>
             <div class="field"><label data-i18n="DOI / arXiv">DOI / arXiv</label><input id="metaDoi" type="text"></div>
             <div class="field"><label data-i18n="标签（逗号分隔）">标签（逗号分隔）</label><input id="metaTags" type="text"></div>
-            <div class="field"><label data-i18n="摘要">摘要</label><textarea id="metaAbstract" rows="5"></textarea></div>
+            <div class="field"><label data-i18n="摘要">摘要</label><div id="metaAbstractView" class="markdown meta-abstract-view" tabindex="0" role="button" data-i18n-title="点击编辑摘要" title="点击编辑摘要"></div><textarea id="metaAbstract" rows="1" class="hidden"></textarea></div>
             <div class="field-actions">
               <button class="btn btn-primary" id="btnSaveMeta" data-i18n="保存信息">保存信息</button>
               <button class="btn" id="btnOpenFolder" data-i18n="文件" data-i18n-title="在文件管理器中显示" title="在文件管理器中显示">文件</button>
@@ -323,15 +326,10 @@
             <div id="annotList" class="annot-list"></div>
           </div>
           <div class="tab-page hidden" id="tab-notes">
-            <div class="reader-notes-toolbar">
-              <button class="btn small btn-primary" id="readerNewNote" data-i18n="关联新笔记">关联新笔记</button>
-              <button class="btn small" id="readerNewPrimaryNote" data-i18n="论文主笔记">论文主笔记</button>
-              <button class="btn small" id="readerLinkNote" data-i18n="关联已有笔记">关联已有笔记</button>
-              <button class="btn small" id="readerAllNotes" data-i18n="全部笔记">全部笔记</button>
-              <button class="btn small" id="readerNoteFocus" data-i18n="笔记专注" data-i18n-title="隐藏论文，专注编辑；再次点击返回双栏" title="隐藏论文，专注编辑；再次点击返回双栏">笔记专注</button>
+            <div id="readerNotesEmpty" class="notes-empty">
+              <span data-i18n="当前论文还没有主笔记。">当前论文还没有主笔记。</span>
+              <button class="btn small btn-primary" id="readerCreateNote" data-i18n="为当前论文创建笔记">为当前论文创建笔记</button>
             </div>
-            <div id="readerLinkedNotes" class="reader-linked-notes"></div>
-            <div id="readerNotesEmpty" class="notes-empty" data-i18n="还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。">还没有关联笔记。可新建主笔记、关联新笔记或选择已有笔记。</div>
             <div id="readerNoteEditorMount" class="hidden"></div>
           </div>
           <div class="tab-page hidden" id="tab-refs">

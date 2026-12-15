@@ -2,6 +2,7 @@
 import * as pdfjs from 'pdfjs';
 import { icon as iconHtml } from './icons.js';
 import { renderMarkdown, hydrateMarkdown } from './markdown.js';
+import { EVIDENCE_DRAG_TYPE } from '../shared/note-core.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.mjs', import.meta.url).href;
 
@@ -33,6 +34,9 @@ export class PdfViewer {
     this._lastCitationKey = '';
     this._citationMoveHandler = (ev) => this._queueCitationHit(ev);
     this._citationLeaveHandler = () => this._clearCitationHover();
+    this._textDrag = null;
+    this.opts.pagesEl.addEventListener('dragstart', event => this._onTextDragStart(event));
+    this.opts.pagesEl.addEventListener('dragend', () => { this._textDrag = null; });
     this.opts.pagesEl.addEventListener('pointermove', this._citationMoveHandler);
     this.opts.pagesEl.addEventListener('pointerleave', this._citationLeaveHandler);
     this.opts.scrollEl.addEventListener('scroll', this._citationLeaveHandler);
@@ -654,6 +658,36 @@ export class PdfViewer {
     return qs;
   }
 
+  _onTextDragStart(event) {
+    const selection = window.getSelection();
+    if (!event.dataTransfer || !selection || selection.isCollapsed || !selection.rangeCount || !this.doc) return;
+    if (!this._findPageWrap(selection.getRangeAt(0).commonAncestorContainer)) return;
+    this._onMouseUp();
+    const selected = this._boundPopup;
+    if (!selected || !selected.text) return;
+    this._textDrag = { ...selected, quads: PdfViewer.normalizeQuads(selected.quads) };
+    event.dataTransfer.setData(EVIDENCE_DRAG_TYPE, JSON.stringify(this._textDrag));
+    event.dataTransfer.setData('text/plain', this._textDrag.text);
+    event.dataTransfer.effectAllowed = 'copy';
+    this.opts.selPopup.classList.add('hidden');
+  }
+
+  consumeTextDrag() {
+    const selected = this._textDrag;
+    this._textDrag = null;
+    if (!selected) return null;
+    const annotation = {
+      id: uid(), type: 'highlight', page: selected.pageNum, quads: selected.quads,
+      color: '#ffe74a', text: selected.text, comment: '', createdAt: Date.now(),
+    };
+    this.annotations.push(annotation);
+    this._save();
+    this._renderAnnotations();
+    this.opts.selPopup.classList.add('hidden');
+    window.getSelection()?.removeAllRanges();
+    return { paperId: this.paperId, text: selected.text, page: selected.pageNum, annotation };
+  }
+
   // 供 app.js 的弹条按钮调用
   createHighlightFromSelection(color, withComment) {
     const b = this._boundPopup;
@@ -1053,5 +1087,6 @@ export class PdfViewer {
     if (doc) { try { await doc.destroy(); } catch (_) {} }
     this.annotations = [];
     this._boundPopup = null;
+    this._textDrag = null;
   }
 }
