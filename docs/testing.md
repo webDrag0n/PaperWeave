@@ -97,6 +97,8 @@ npm run test:e2e
 - `test`：在每次推送到 `main` 和每个 PR 上运行 `npm test`，覆盖 Windows 与 Linux。
 - `e2e`：在 Windows 上依次运行 `apitest`、`mcptest`、`selftest`（即 `npm run test:e2e` 的内容）并上传截图与报告。Electron 套件在托管运行器上的稳定性尚未验证，所以目前只能从 Actions 页面手动触发，不作为合并条件。
 
+`.github/workflows/release.yml` 是独立的发布工作流：推送 `vX.Y.Z` 标签或在 Actions 页面手动触发时，会运行快速回归与 Electron 套件、构建 Windows x64 发行物，并用打包后的便携版再跑一遍 Electron 套件。只有标签触发才会在全部通过后创建 GitHub Release，详见[发布流程](releasing.md#4-自动构建并创建-release)。
+
 ## 平台说明
 
 - 全部套件在 Windows 上验证通过。

@@ -62,6 +62,7 @@ const releaseDir = path.join(__dirname, '..', 'release');
     }
   }
   // 拷回发行物（不含 *-unpacked 目录）
+  fs.mkdirSync(releaseDir, { recursive: true });
   const artifacts = fs.readdirSync(out)
     .filter(f => !/^builder-(debug|effective)/i.test(f))
     .filter(f => /\.(exe|blockmap|AppImage|deb|rpm|dmg|zip|msi|yml|yaml)$/i.test(f));

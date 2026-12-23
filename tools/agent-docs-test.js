@@ -21,8 +21,10 @@ const pkg = JSON.parse(read('package.json'));
 const main = read('main/main.js');
 const mcp = read('mcp/paperweave-mcp.js');
 
-check('Skill 使用开放标准目录与必需 frontmatter',
-  /^---\nname: paperweave\ndescription: .+\n---\n/.test(skill));
+const frontmatterPattern = /^---\r?\nname: paperweave\r?\ndescription: .+\r?\n---\r?\n/;
+check('Skill 使用开放标准目录与必需 frontmatter', frontmatterPattern.test(skill));
+check('Skill frontmatter 校验兼容 Windows CRLF 换行',
+  frontmatterPattern.test(skill.replace(/\r?\n/g, '\r\n')));
 check('Skill 描述包含 PaperGraph 一句话触发与旧名映射',
   skill.split('---')[1].includes('用papergraph来管理论文') && skill.includes('PaperGraph 是 PaperWeave 的旧名'));
 check('Skill 覆盖笔记、高亮批注与持续引用探索',

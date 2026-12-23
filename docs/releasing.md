@@ -76,7 +76,39 @@ npm run test:e2e
 
 全部通过后才能继续。`selftest` 会显示窗口并抢占焦点。
 
-### 3. 构建
+### 3. 提交、合并、打标签
+
+```bash
+git add -A
+git commit -m "chore: 发布 vX.Y.Z"
+# 通过 PR 合并到 main 后：
+git checkout main && git pull
+git tag -a vX.Y.Z -m "PaperWeave vX.Y.Z"
+git push origin main vX.Y.Z
+```
+
+### 4. 自动构建并创建 Release
+
+`.github/workflows/release.yml` 在推送 `vX.Y.Z` 标签后自动执行以下流程：
+
+1. 校验标签与 `package.json` 版本一致，并确认 `docs/releases/vX.Y.Z.md` 存在。
+2. 运行 `npm test` 与 `npm run test:e2e`。
+3. 在 Windows x64 上构建 NSIS 安装包、便携版和浏览器插件，检查四个发行文件是否齐全。
+4. 用生成的便携版再次运行 `npm run test:e2e`。
+5. 把发行文件保存为 Actions 构建产物，并创建 GitHub Release。标题取发布说明的一级标题，正文取发布说明全文。
+
+无需配置额外令牌，工作流使用 GitHub Actions 自带的 `GITHUB_TOKEN`，权限仅限当前仓库的 contents 写入。同一标签重新运行成功后会更新 Release 标题与正文，并替换同名附件；不会上传 `latest.yml`、解包目录或本机 Agent 令牌文件。
+
+也可以在 Actions 页面手动运行 **Release** 工作流做构建检查。手动运行使用当前 `package.json` 版本，执行同样的测试与打包并上传 Actions 构建产物，但**不会创建或修改 GitHub Release**。
+
+### 5. 发布后
+
+- 打开 Release 页面，确认附件齐全且可下载，README 的版本徽章已更新。
+- 从 Release 下载安装包，在一台干净的机器或新的用户数据目录上完成一次安装与启动。
+
+## 本地构建检查
+
+调试打包问题或手动验证时，可以执行：
 
 ```bash
 npm run dist:win      # Windows：NSIS 安装包 + 便携版
@@ -86,7 +118,7 @@ npm run dist:linux    # Linux：AppImage + deb，必须在 Linux 上执行
 
 macOS 也可以使用 `./tools/build-mac.sh [x64|arm64|all]`，它会先安装依赖再构建。
 
-`tools/build.js` 先在系统临时目录构建，再把发行物拷回 `release/`，随后打包浏览器插件。Windows 构建完成后 `release/` 中应有：
+`tools/build.js` 先在系统临时目录构建，再创建 `release/`（如不存在）并把发行物拷回，随后打包浏览器插件。Windows 构建完成后 `release/` 中应有：
 
 | 文件 | 是否上传 |
 | --- | --- |
@@ -105,36 +137,6 @@ Remove-Item Env:PAPERWEAVE_TEST_EXE
 ```
 
 > **注意**：在 `release/` 里运行过便携版后，目录中会多出 `AGENTS.md`、`BOOTSTRAP.md`、`SKILL.md`、`paperweave-mcp.js` 和 `paperweave-agent-api.json`。最后一个文件包含本机的 Agent 令牌，**不要上传**。
-
-### 4. 提交、合并、打标签
-
-```bash
-git add -A
-git commit -m "chore: 发布 vX.Y.Z"
-# 通过 PR 合并到 main 后：
-git checkout main && git pull
-git tag -a vX.Y.Z -m "PaperWeave vX.Y.Z"
-git push origin main vX.Y.Z
-```
-
-### 5. 创建 GitHub Release
-
-在 <https://github.com/webDrag0n/PaperWeave/releases> 基于该标签创建 Release，标题与正文取自 `docs/releases/vX.Y.Z.md`，上传上表中的构建产物。使用 GitHub CLI 时：
-
-```bash
-gh release create vX.Y.Z \
-  --title "PaperWeave vX.Y.Z — <主题>" \
-  --notes-file docs/releases/vX.Y.Z.md \
-  release/PaperWeave-X.Y.Z-win-x64-setup.exe \
-  release/PaperWeave-X.Y.Z-win-x64-setup.exe.blockmap \
-  release/PaperWeave-X.Y.Z-win-x64-portable.exe \
-  release/PaperWeave-Connector-X.Y.Z.zip
-```
-
-### 6. 发布后
-
-- 打开 Release 页面，确认附件齐全且可下载，README 的版本徽章已更新。
-- 从 Release 下载安装包，在一台干净的机器或新的用户数据目录上完成一次安装与启动。
 
 ## 修复版本
 
