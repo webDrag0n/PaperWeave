@@ -4,7 +4,7 @@
   "description": "PaperWeave - lightweight cross-platform paper reader with 3D citation graph",
   "main": "main/main.js",
   "author": "PaperWeave",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
